@@ -345,6 +345,8 @@ class WorkflowBaseService(BaseService):
         workflow_metadata = cls.build_workflow_metadata_for_ticket_form(
             tenant_id, workflow_id, str(version_obj.id)
         )
+        from service.ticket.ticket_progress_service import get_creation_flow_steps
+        workflow_metadata['creation_steps'] = get_creation_flow_steps(tenant_id, workflow_id, version_obj.id, operator_id)
         return result_component_list, workflow_metadata
 
     @classmethod

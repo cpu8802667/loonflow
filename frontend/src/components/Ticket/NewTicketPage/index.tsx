@@ -17,8 +17,8 @@ function NewTicketPage() {
     }
   }, [workflowId, showMessage]);
 
-  const handleTicketCreated = (ticketId: string) => {
-    showMessage('工单创建成功', 'success');
+  const handleTicketCreated = (ticketId: string, actionType?: string) => {
+    if (actionType !== 'save_draft') showMessage('工单创建成功', 'success');
     navigate(`/ticket/${ticketId}`);
   };
 

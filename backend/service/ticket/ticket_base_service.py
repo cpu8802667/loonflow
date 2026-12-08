@@ -102,6 +102,39 @@ def _migrate_draft_files_in_fields(ticket_id, fields_dict, upload_dir):
 class TicketBaseService(BaseService):
    
     @classmethod
+    @transaction.atomic
+    def save_ticket_draft(cls, tenant_id, app_name, operator_id, data):
+        ticket_id = data.get('ticket_id')
+        if ticket_id:
+            ticket = TicketRecord.objects.select_for_update().get(tenant_id=tenant_id, id=ticket_id)
+            if str(ticket.creator_id) != str(operator_id) or ticket.act_state != 'in_draft':
+                raise CustomCommonException('only the creator can save an unsubmitted draft')
+            workflow_id, version_id = ticket.workflow_id, ticket.workflow_version_id
+        else:
+            workflow_id = data.get('workflow_id')
+            version_id = workflow_base_service_ins.get_workflow_version_id_by_name(workflow_id, tenant_id, data.get('workflow_version', ''))
+        workflow_permission_service_ins.app_workflow_permission_check(tenant_id, workflow_id, version_id, app_name)
+        start = workflow_node_service_ins.get_init_node(tenant_id, workflow_id, version_id)
+        permissions = start.props.get('field_permissions', {})
+        fields = {key: value for key, value in (data.get('fields') or {}).items()
+                  if permissions.get(key) in ('required', 'optional')}
+        if not ticket_id:
+            ticket = TicketRecord.objects.create(tenant_id=tenant_id, creator_id=operator_id,
+                workflow_id=workflow_id, workflow_version_id=version_id, title=fields.get('title') or '未命名工单', act_state='in_draft')
+            ticket_id = ticket.id
+            TicketNode.objects.create(tenant_id=tenant_id, creator_id=operator_id, ticket=ticket,
+                node=start, assignee_type='users', assignee=str(operator_id),
+                all_assignee_result={str(operator_id): {}})
+            from apps.ticket.models import User as TicketParticipant
+            TicketParticipant.objects.create(tenant_id=tenant_id, creator_id=operator_id, ticket=ticket,
+                user_id=operator_id, as_creator=True, as_assignee=True, assignee_node_ids=str(start.id))
+        if getattr(settings, 'LOONFLOW_DATA_DIR', None) and fields:
+            fields = _migrate_draft_files_in_fields(ticket_id, fields,
+                os.path.join(settings.LOONFLOW_DATA_DIR, str(tenant_id), 'ticket_uploads'))
+        ticket_field_service_ins.update_ticket_fields(tenant_id, ticket_id, operator_id, workflow_id, version_id, fields)
+        return str(ticket_id)
+
+    @classmethod
     def get_ticket_by_id(cls, tenant_id:str, ticket_id: str):
         """
         get ticket record
@@ -840,7 +873,7 @@ class TicketBaseService(BaseService):
         
         # check relation permission
         related_user_id_list = ticket_user_service_ins.get_ticket_relation_user_id_list(tenant_id, ticket_id)
-        if user_id in related_user_id_list:
+        if str(user_id) in {str(related_id) for related_id in related_user_id_list}:
             return True
         else:
             return False
@@ -941,12 +974,17 @@ class TicketBaseService(BaseService):
                 return action_result_list, str(action_base_node_id)
             edge_info_list = workflow_edge_service_ins.get_workflow_edges_by_source_node_id(tenant_id, workflow_id, workflow_version_id, current_assignee_info.get(user_id).split(',')[0])
             
+            seen_actions = set()
             for edge_info in edge_info_list:
+                # Equivalent duplicate edges must not produce indistinguishable buttons.
+                key = (edge_info.name, edge_info.type, str(edge_info.target_node_id),
+                       json.dumps(edge_info.props, sort_keys=True, ensure_ascii=False))
+                if key in seen_actions:
+                    continue
+                seen_actions.add(key)
                 action_result_list.append(dict(
-                    id=str(edge_info.id),
-                    name=edge_info.name,
-                    type=edge_info.type,
-                    props=edge_info.props
+                    id=str(edge_info.id), name=edge_info.name, type=edge_info.type,
+                    props=edge_info.props, target_node_name=edge_info.target_node.name
                 ))
         else:
             action_base_node_id = ticket_node_service_ins.get_ticket_current_nodes(tenant_id, ticket_id)[0].node_id
@@ -983,6 +1021,8 @@ class TicketBaseService(BaseService):
             ))
 
         
+        if ticket_obj.act_state == 'in_draft' and str(ticket_obj.creator_id) == str(user_id):
+            action_result_list.insert(0, dict(id='save_draft', name='保存', type='save_draft', props={}))
         return action_result_list, str(action_base_node_id)
 
     @classmethod

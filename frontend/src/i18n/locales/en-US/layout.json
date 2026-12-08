@@ -40,5 +40,8 @@
   "feedback": "Feedback",
   "currentVersion": "Current version",
   "githubRepository": "GitHub repository",
-  "feedbackEmail": "Contact emails"
+  "feedbackEmail": "Contact emails",
+  "collapseSidebar": "Collapse sidebar",
+  "expandSidebar": "Expand sidebar",
+  "navigation": "Main navigation"
 }

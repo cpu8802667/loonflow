@@ -182,3 +182,26 @@ class Hook(BaseWorkflowModel):
 
 
 
+
+
+class Draft(BaseCommonModel):
+    """Unpublished editor data, independent of validated executable workflow tables."""
+    source_workflow_id = models.UUIDField(null=True, blank=True)
+    source_version = models.CharField(max_length=50, blank=True, default='')
+    title = models.CharField(max_length=200, blank=True, default='')
+    content = models.JSONField(default=dict)
+    revision = models.PositiveIntegerField(default=1)
+    archived = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=['tenant_id', 'creator_id', 'archived'], name='workflow_draft_owner_idx')]
+
+
+class DraftRevision(models.Model):
+    draft = models.ForeignKey(Draft, on_delete=models.PROTECT, related_name='snapshots')
+    revision = models.PositiveIntegerField()
+    content = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['draft', 'revision'], name='workflow_draft_revision_unique')]

@@ -23,7 +23,7 @@ import {
     Typography
 } from '@mui/material';
 import { Edge, Node } from '@xyflow/react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { materialDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -71,7 +71,12 @@ function isEdge(element: Node | Edge): element is Edge {
 function PropertyPanel(props: PropertyPanelProps) {
     const { element, formSchema, onUpdateNodeProperties, onUpdateEdgeProperties } = props;
     const [currentElement, setCurrentElement] = useState<Node | Edge | null>(element);
-    const [properties, setProperties] = useState<any>({});
+    const [properties, setPropertiesState] = useState<any>({});
+    const propertiesRef = useRef<any>({});
+    const setProperties = useCallback((value: any) => {
+        propertiesRef.current = value;
+        setPropertiesState(value);
+    }, []);
     const [currentFormSchema, setCurrentFormSchema] = useState<IFormSchema>(formSchema);
     // const [assigneeType, setAssigneeType] = useState<string>('');
     const [selectedAssignees, setSelectedAssignees] = useState<{ label: string, value: string }[]>([]);
@@ -180,67 +185,50 @@ function PropertyPanel(props: PropertyPanelProps) {
                 }
             }
         }
-    }, [currentElement, loadRoles, variableOptions]);
+    }, [currentElement, loadRoles, variableOptions, setProperties]);
 
     useEffect(() => {
         loadElementProperties();
     }, [loadElementProperties]);
 
-    const handlePropertyChange = (key: string, value: any) => {
-        console.log('handlePropertyChange', key, value);
-        setProperties((prev: any) => {
-            const newProperties = { ...prev, [key]: value };
-            console.log('newProperties', key, newProperties);
-
-            if (currentElement) {
-                if (isEdge(currentElement)) {
-                    // Update edge properties with latest merged state
-                    onUpdateEdgeProperties(currentElement.id, newProperties);
-                } else if (isNode(currentElement)) {
-                    // Update node properties with latest merged state
-                    onUpdateNodeProperties(currentElement.id, newProperties);
-                }
-            }
-            return newProperties;
-        });
-    };
-
-    // 支持一次性合并更新多个属性，避免连续更新时的状态覆盖问题
+    // Notify only from the event handler. React may replay state updaters.
     const updateProperties = (partial: Record<string, any>) => {
-        setProperties((prev: any) => {
-            const newProperties = { ...prev, ...partial };
-
-            if (currentElement) {
-                if (isEdge(currentElement)) {
-                    onUpdateEdgeProperties(currentElement.id, newProperties);
-                } else if (isNode(currentElement)) {
-                    onUpdateNodeProperties(currentElement.id, newProperties);
-                }
-            }
-            return newProperties;
-        });
+        const next = { ...propertiesRef.current, ...partial };
+        if (JSON.stringify(next) === JSON.stringify(propertiesRef.current)) return;
+        setProperties(next);
+        if (currentElement) {
+            if (isEdge(currentElement)) onUpdateEdgeProperties(currentElement.id, next);
+            else onUpdateNodeProperties(currentElement.id, next);
+        }
     };
 
-    // 特殊处理节点名称修改，同时更新节点的 label
-    const handleNodeNameChange = (value: string) => {
-        setProperties((prev: any) => {
-            const newProperties = { ...prev, name: value };
+    const handlePropertyChange = (key: string, value: any) => updateProperties({ [key]: value });
 
-            if (element && isNode(element)) {
-                // Update node properties
-                onUpdateNodeProperties(element.id, newProperties);
-                // Keep node label in sync with name
-                onUpdateNodeProperties(element.id, { ...newProperties, label: value });
-            }
-            return newProperties;
-        });
-    };
-
+    const handleNodeNameChange = (value: string) => updateProperties({ name: value, label: value });
 
     const handleFieldPermissionChange = (key: string, value: any) => {
         const newFieldPermissions = { ...properties.fieldPermissions, [key]: value };
         console.log('newFieldPermissions', newFieldPermissions);
         handlePropertyChange('fieldPermissions', newFieldPermissions);
+    };
+
+    const permissionFields = currentFormSchema.componentInfoList.flatMap(component =>
+        component.type === 'row' ? component.children : []);
+
+    const applyFirstFieldPermission = () => {
+        const first = permissionFields[0];
+        if (!first) return;
+        const permissions = { ...propertiesRef.current.fieldPermissions };
+        const firstValue = permissions[toCamelCase(first.componentKey)];
+        const permission = first.type === 'externaldata'
+            ? (firstValue === 'hidden' ? 'hidden' : 'readonly')
+            : (firstValue || 'hidden');
+        permissionFields.forEach(field => {
+            // External data fields cannot be made editable or required.
+            permissions[toCamelCase(field.componentKey)] = field.type === 'externaldata' && permission !== 'hidden'
+                ? 'readonly' : permission;
+        });
+        updateProperties({ fieldPermissions: permissions });
     };
 
     // 处理人类型选项
@@ -801,7 +789,14 @@ class externalAssigneeView(View):
                     {['end', 'hook', 'timer', 'exclusive', 'parallel'].indexOf(element.type as string) === -1 && (
                         <>
 
-                            <div style={{ fontSize: '14px', fontWeight: 'bold' }}>{t('workflow.propertyPanelLabel.fieldPermission')}</div>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                                <Typography variant="subtitle2" fontWeight="bold">{t('workflow.propertyPanelLabel.fieldPermission')}</Typography>
+                                <Button size="small" variant="outlined" onClick={applyFirstFieldPermission}
+                                    disabled={permissionFields.length < 2}
+                                    title={t('workflow.propertyPanelLabel.sameAsFirstHint')}>
+                                    {t('workflow.propertyPanelLabel.sameAsFirst')}
+                                </Button>
+                            </Box>
                             {currentFormSchema.componentInfoList.map((component: any) => {
                                 if (component.type === 'row') {
                                     return component.children.map((child: any) => {
@@ -819,8 +814,8 @@ class externalAssigneeView(View):
                                                         value={radioValue}
                                                         onChange={(e) => handleFieldPermissionChange(extKey, e.target.value)}
                                                     >
-                                                        <FormControlLabel value="readonly" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.readonly')} />
-                                                        <FormControlLabel value="hidden" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.hidden')} />
+                                                        <FormControlLabel translate="no" className="notranslate" value="readonly" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.readonly')} />
+                                                        <FormControlLabel translate="no" className="notranslate" value="hidden" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.hidden')} />
                                                     </RadioGroup>
                                                 </Box>
                                             );
@@ -835,10 +830,10 @@ class externalAssigneeView(View):
                                                 value={properties?.fieldPermissions?.[toCamelCase(child.componentKey)] || 'hidden'}
                                                 onChange={(e) => handleFieldPermissionChange(toCamelCase(child.componentKey), e.target.value)}
                                             >
-                                                <FormControlLabel value="readonly" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.readonly')} />
-                                                <FormControlLabel value="optional" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.optional')} />
-                                                <FormControlLabel value="required" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.required')} />
-                                                <FormControlLabel value="hidden" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.hidden')} />
+                                                <FormControlLabel translate="no" className="notranslate" value="readonly" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.readonly')} />
+                                                <FormControlLabel translate="no" className="notranslate" value="optional" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.optional')} />
+                                                <FormControlLabel translate="no" className="notranslate" value="required" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.required')} />
+                                                <FormControlLabel translate="no" className="notranslate" value="hidden" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.hidden')} />
                                             </RadioGroup>
                                         </Box>)
                                     })

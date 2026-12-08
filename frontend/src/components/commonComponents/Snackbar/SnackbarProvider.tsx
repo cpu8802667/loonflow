@@ -1,5 +1,5 @@
 // src/components/Snackbar/SnackbarProvider.tsx
-import React, { createContext, ReactNode, useState } from 'react';
+import React, { createContext, ReactNode, useState, useCallback } from 'react';
 import GlobalSnackbar from './GlobalSnackbar';
 
 interface SnackbarContextType {
@@ -24,11 +24,11 @@ const SnackbarProvider: React.FC<SnackbarProviderProps> = ({ children }) => {
     setOpen(false);
   };
 
-  const showMessage = (msg: string | ReactNode, sev: 'error' | 'warning' | 'info' | 'success') => {
+  const showMessage = useCallback((msg: string | ReactNode, sev: 'error' | 'warning' | 'info' | 'success') => {
     setMessage(msg);
     setSeverity(sev);
     setOpen(true);
-  };
+  }, []);
 
   return (
     <SnackbarContext.Provider value={{ showMessage }}>

@@ -96,9 +96,9 @@ export const getSimpleWorkflowList = async (search_value: string, page: number, 
   }
 };
 
-export const getWorkflowList = async (search_value: string, page: number, per_page: number): Promise<IWorkflowListRes | IApiErrResponse> => {
+export const getWorkflowList = async (search_value: string, page: number, per_page: number, list_status: 'all' | 'published' | 'draft' = 'all'): Promise<IWorkflowListRes | IApiErrResponse> => {
   try {
-    const response = await apiClient.get('/api/v1.0/workflows', { params: { search_value, page, per_page } });
+    const response = await apiClient.get('/api/v1.0/workflows', { params: { search_value, page, per_page, include_drafts: 1, list_status } });
     return response.data;
   } catch (error) {
     throw error;
@@ -143,7 +143,7 @@ export const deleteWorkflow = async (workflowId: string): Promise<ISimpleWorkflo
 
 export const getWorkflowVersionList = async (workflowId: string, searchValue: string, page: number, perPage: number): Promise<IWorkflowVersionListRes | IApiErrResponse> => {
   try {
-    const response = await apiClient.get(`/api/v1.0/workflows/${workflowId}/versions`, { params: { searchValue, page, perPage } });
+    const response = await apiClient.get(`/api/v1.0/workflows/${workflowId}/versions`, { params: { search_value: searchValue, page, per_page: perPage } });
     return response.data;
   } catch (error) {
     throw error;

@@ -1,7 +1,10 @@
 import { EdgeProps, getSmoothStepPath, useReactFlow } from '@xyflow/react';
 import React from 'react';
+import { useTheme } from '@mui/material/styles';
+import { actionColor, EdgeRoute, roundedPath } from './edgeRouting';
 
 interface EdgeData {
+    routing?: EdgeRoute;
     properties?: {
         name?: string;
         description?: string;
@@ -24,8 +27,9 @@ function CustomEdge(props: EdgeProps) {
         data,
     } = props;
     const { setEdges } = useReactFlow();
+    const theme = useTheme();
 
-    const [edgePath, labelX, labelY] = getSmoothStepPath({
+    const [fallbackPath, fallbackLabelX, fallbackLabelY] = getSmoothStepPath({
         sourceX,
         sourceY,
         sourcePosition,
@@ -34,6 +38,19 @@ function CustomEdge(props: EdgeProps) {
         targetPosition,
     });
 
+    const edgeData = data as EdgeData | undefined;
+    const route = edgeData?.routing;
+    const points = route?.points.map(point => ({ ...point }));
+    if (points?.length) {
+        points[0] = { x: sourceX, y: sourceY };
+        points[points.length - 1] = { x: targetX, y: targetY };
+    }
+    const edgePath = points ? roundedPath(points) : fallbackPath;
+    const labelX = route?.labelX ?? fallbackLabelX;
+    const labelY = route?.labelY ?? fallbackLabelY;
+    const color = actionColor(edgeData?.properties?.type, edgeData?.properties?.name);
+    const labelWidth = Math.max(30, Array.from(edgeData?.properties?.name || '').length * 10 + 10);
+    const lineColor = selected ? color : '#89939f';
     const arrowMarkerId = `arrow-${id}`;
 
     const handleLabelClick = (event: React.MouseEvent) => {
@@ -68,7 +85,7 @@ function CustomEdge(props: EdgeProps) {
                     markerHeight="6"
                     orient="auto"
                 >
-                    <path d="M 0 0 L 10 5 L 0 10 z" fill={selected ? '#1976d2' : 'gray'} />
+                    <path d="M 0 0 L 10 5 L 0 10 z" fill={lineColor} />
                 </marker>
             </defs>
 
@@ -77,7 +94,7 @@ function CustomEdge(props: EdgeProps) {
                 style={{
                     ...style,
                     strokeWidth: selected ? 2 : 1.5,
-                    stroke: selected ? '#1976d2' : 'gray',
+                    stroke: lineColor,
                     fill: 'none',
                 }}
                 className="react-flow__edge-path"
@@ -90,11 +107,11 @@ function CustomEdge(props: EdgeProps) {
                 <>
                     {/* 可点击的背景区域 */}
                     <rect
-                        x={labelX - 50}
-                        y={labelY - 15}
-                        width={100}
-                        height={30}
-                        fill="transparent"
+                        x={labelX - labelWidth / 2}
+                        y={labelY - 8}
+                        width={labelWidth}
+                        height={16}
+                        fill={theme.palette.background.paper}
                         style={{ cursor: 'pointer' }}
                         onClick={handleLabelClick}
                     />
@@ -103,14 +120,13 @@ function CustomEdge(props: EdgeProps) {
                         x={labelX}
                         y={labelY}
                         textAnchor="middle"
-                        dominantBaseline="middle"
+                        dominantBaseline="central"
                         style={{
-                            fontSize: '12px',
+                            fontSize: '10px',
                             fontWeight: 'bold',
-                            fill: selected ? '#1976d2' : 'gray',
+                            fill: color,
                             cursor: 'pointer',
                             userSelect: 'none',
-                            textShadow: '0 0 2px rgba(255, 255, 255, 0.8)',
                         }}
                         onClick={handleLabelClick}
                     >

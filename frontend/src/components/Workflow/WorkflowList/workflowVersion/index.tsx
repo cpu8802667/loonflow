@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Button, CircularProgress, Dialog, DialogContent, DialogTitle, MenuItem, Paper, Select, SelectChangeEvent, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
+import { Button, Chip, FormControl, InputLabel, CircularProgress, Dialog, DialogContent, DialogTitle, MenuItem, Paper, Select, SelectChangeEvent, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
 import Grid from '@mui/material/Grid2';
 import { useNavigate } from 'react-router-dom';
 import useSnackbar from '../../../../hooks/useSnackbar';
@@ -14,7 +14,7 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
 
     const [workflowVersionList, setWorkflowVersionList] = useState<any[]>([]);
     const [workflowVersionListLoading, setWorkflowVersionListLoading] = useState(false);
-    const [page, setPage] = useState(1);
+    const [page, setPage] = useState(0);
     const [perPage, setPerPage] = useState(10);
     const [total, setTotal] = useState(0);
     const [searchValue, setSearchValue] = useState('');
@@ -22,6 +22,8 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
     const [versionName, setVersionName] = useState('');
     const [versionDescription, setVersionDescription] = useState('');
     const [versionType, setVersionType] = useState('default');
+    const [saving, setSaving] = useState(false);
+    const requestId = useRef(0);
     const { showMessage } = useSnackbar();
     const navigate = useNavigate();
 
@@ -30,9 +32,11 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
         if (!workflowId) {
             return;
         }
+        const currentRequest = ++requestId.current;
         try {
             setWorkflowVersionListLoading(true);
-            const res = await getWorkflowVersionList(workflowId, searchValue, page, perPage);
+            const res = await getWorkflowVersionList(workflowId, searchValue, page + 1, perPage);
+            if (currentRequest !== requestId.current) return;
             if (res.code === 0) {
                 setWorkflowVersionList(res.data.versionInfoList);
                 setTotal(res.data.total);
@@ -40,9 +44,9 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
                 showMessage(res.msg, 'error');
             }
         } catch (error: any) {
-            showMessage(error.message, 'error');
+            if (currentRequest === requestId.current) showMessage(error.message, 'error');
         } finally {
-            setWorkflowVersionListLoading(false);
+            if (currentRequest === requestId.current) setWorkflowVersionListLoading(false);
         }
     }, [workflowId, searchValue, page, perPage, showMessage]);
 
@@ -54,6 +58,7 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
 
     const handleChangeKeyword = (event: React.ChangeEvent<HTMLInputElement>) => {
         setSearchValue(event.target.value);
+        setPage(0);
     };
 
     const handleChangePage = (event: React.MouseEvent<HTMLButtonElement> | null, newPage: number) => {
@@ -62,6 +67,7 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
 
     const handleChangeRowsPerPage = (event: React.ChangeEvent<HTMLInputElement>) => {
         setPerPage(parseInt(event.target.value, 10));
+        setPage(0);
     };
 
     const handleWorkflowVersionClose = () => {
@@ -69,26 +75,29 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
     };
 
     const handleEditVersion = (workflowVersion: any) => {
-        console.log('workflowVersionworkflowVersion:', workflowVersion)
         setOpenedVersionId(workflowVersion.id);
         setVersionName(workflowVersion.name);
-        setVersionDescription(workflowVersion.description);
+        setVersionDescription(workflowVersion.description || '');
         setVersionType(workflowVersion.type);
     };
     const handleUpdateVersion = async () => {
-        if (!workflowId || !openedVersionId) {
+        if (!workflowId || !openedVersionId || saving) {
             return;
         }
+        setSaving(true);
         try {
             const res = await updateWorkflowVersion(workflowId, openedVersionId, { name: versionName, description: versionDescription, type: versionType });
             if (res.code === 0) {
                 showMessage(t('workflow.updateVersionSuccess'), 'success');
                 handleWorkflowVersionClose();
+                await fetchWorkflowVersionList();
             } else {
                 showMessage(res.msg, 'error');
             }
         } catch (error: any) {
             showMessage(error.message, 'error');
+        } finally {
+            setSaving(false);
         }
     }
 
@@ -118,7 +127,7 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
                                 <TableRow key={workflowVersion.id}>
                                     <TableCell>{workflowVersion.name}</TableCell>
                                     <TableCell>{workflowVersion.description}</TableCell>
-                                    <TableCell>{workflowVersion.type}</TableCell>
+                                    <TableCell><Chip size="small" variant="outlined" color={workflowVersion.type === 'default' ? 'primary' : 'default'} label={t('workflow.versionStatus.' + workflowVersion.type, { defaultValue: workflowVersion.type })} /></TableCell>
 
 
                                     <TableCell>{formatDate(workflowVersion.createdAt)}</TableCell>
@@ -135,6 +144,8 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
                     </Table>)}
             </TableContainer>
             <TablePagination
+                labelRowsPerPage={t('workflow.versionRowsPerPage')}
+                labelDisplayedRows={({ from, to, count }) => `${from}–${to} / ${count}`}
                 rowsPerPageOptions={[10, 25, 100]}
                 component="div"
                 count={total}
@@ -171,20 +182,21 @@ function WorkflowVersion({ workflowId }: { workflowId: string }) {
                                 setVersionDescription(event.target.value);
                             }}
                         />
-                        <Select
+                        <FormControl fullWidth><InputLabel id="version-status-label">{t('workflow.versionType')}</InputLabel><Select
+                            labelId="version-status-label"
                             value={versionType}
                             label={t('workflow.versionType')}
                             onChange={(event: SelectChangeEvent) => {
                                 setVersionType(event.target.value);
                             }}
                         >
-                            <MenuItem value={'default'}>default</MenuItem>
-                            <MenuItem value={'archived'}>archived</MenuItem>
-                            <MenuItem value={'candidate'}>candidate</MenuItem>
-                        </Select>
+                            <MenuItem value={'default'}>{t('workflow.versionStatus.default')}</MenuItem>
+                            <MenuItem value={'archived'}>{t('workflow.versionStatus.archived')}</MenuItem>
+                            <MenuItem value={'candidate'}>{t('workflow.versionStatus.candidate')}</MenuItem>
+                        </Select></FormControl>
                         <div style={{ display: 'flex', flexDirection: 'row', gap: '10px' }}>
-                            <Button variant="outlined" size={'large'} sx={{ width: '150px' }} onClick={handleUpdateVersion}>{t('common.save')}</Button>
-                            <Button variant="outlined" size={'large'} sx={{ width: '150px' }} >{t('common.cancel')}</Button>
+                            <Button variant="outlined" size={'large'} sx={{ width: '150px' }} disabled={saving} onClick={handleUpdateVersion}>{t('common.save')}</Button>
+                            <Button variant="outlined" size={'large'} sx={{ width: '150px' }} disabled={saving} onClick={handleWorkflowVersionClose}>{t('common.cancel')}</Button>
                         </div>
                     </div>
 

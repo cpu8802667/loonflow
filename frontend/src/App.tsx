@@ -126,7 +126,7 @@ const App = () => {
     <Route
       key={'workflowDetail'}
       path={'/workflow/:workflowId'}
-      element={< WorkflowDetail />}
+      element={<PrivateRoute element={<Layout children={<WorkflowDetail />} />} />}
     />,
     <Route
       key={'organization'}

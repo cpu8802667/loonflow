@@ -120,7 +120,10 @@ class TicketListView(BaseView):
         request_data_dict = json.loads(json_str)
 
         try:
-            result = ticket_base_service_ins.new_ticket(tenant_id, app_name, operator_id, request_data_dict)
+            if request_data_dict.get('save_draft') is True:
+                result = ticket_base_service_ins.save_ticket_draft(tenant_id, app_name, operator_id, request_data_dict)
+            else:
+                result = ticket_base_service_ins.new_ticket(tenant_id, app_name, operator_id, request_data_dict)
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
         except:
@@ -635,3 +638,21 @@ class TicketCurrentNodeInfosView(BaseView):
         except Exception:
             logger.error(traceback.format_exc())
             return api_response(-1, "Internal Server Error", '')
+
+class TicketFlowStepsView(BaseView):
+    def get(self, request, *args, **kwargs):
+        from service.ticket.ticket_progress_service import get_ticket_flow_steps
+        tenant_id = request.META.get('HTTP_TENANTID')
+        ticket_id = kwargs['ticket_id']
+        try:
+            account_base_service_ins.app_ticket_permission_check(
+                tenant_id, request.META.get('HTTP_APPNAME'), ticket_id)
+            if not ticket_base_service_ins.ticket_view_permission_check(
+                    tenant_id, ticket_id, request.META.get('HTTP_USERID')):
+                return api_response(-1, 'user has no view permission', {})
+            return api_response(0, '', {'steps': get_ticket_flow_steps(tenant_id, ticket_id)})
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), {})
+        except Exception:
+            logger.error(traceback.format_exc())
+            return api_response(-1, 'Internal Server Error', {})

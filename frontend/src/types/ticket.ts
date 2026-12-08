@@ -108,6 +108,7 @@ export interface IHandleTicketRes extends IApiResponse<{ ticketId: string }> { }
 
 // flowlogs
 export interface ITicketFlowHistoryItem {
+  nodeInfo?: { id: string; name: string };
   id: string;
   processorInfo: ITicketProcessorInfo;
   createdAt: string; // ISO string
@@ -143,3 +144,21 @@ export interface ITicketCurrentNodeInfoItem {
   name: string;
 }
 export interface ITicketCurrentNodeInfosRes extends IApiResponse<{ currentNodeInfoList: ITicketCurrentNodeInfoItem[] }> { }
+export interface ITicketProgressPerson {
+  id: string;
+  name: string;
+  alias: string;
+  phone: string;
+  email: string;
+}
+
+export interface ITicketProgressStep {
+  id: string;
+  name: string;
+  status: 'current' | 'visited' | 'pending';
+  assigneeSource: 'actual' | 'configured';
+  processors: ITicketProgressPerson[];
+  processorCount: number;
+}
+
+export interface ITicketProgressRes extends IApiResponse<{ steps: ITicketProgressStep[] }> { }

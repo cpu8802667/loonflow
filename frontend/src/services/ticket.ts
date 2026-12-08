@@ -211,3 +211,13 @@ export const delTicketRequest = async (ticketId: number, params: IDelTicketParam
 //     throw error;
 //   }
 // };
+
+export const getTicketProgress = async (ticketId: string): Promise<import('../types/ticket').ITicketProgressRes | IApiErrResponse> => {
+  const response = await apiClient.get(`/api/v1.0/tickets/${ticketId}/flow_steps`);
+  return response.data;
+};
+
+export const saveTicketDraft = async (params: { workflowId?: string; workflowVersion?: string; ticketId?: string; fields: any }): Promise<INewTicketRes | IApiErrResponse> => {
+  const response = await apiClient.post('/api/v1.0/tickets', { ...params, saveDraft: true });
+  return response.data;
+};

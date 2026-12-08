@@ -24,6 +24,8 @@ export interface ISimpleWorkflowEntity {
   description: string
 }
 export interface IWorkflowEntity {
+  status?: 'published' | 'draft',
+  draftRevision?: number,
   id: string,
   name: string,
   description: string,
@@ -162,6 +164,7 @@ export interface IWorkflowHook {
 }
 
 export interface IWorkflowMetadata {
+  creationSteps?: import('./ticket').ITicketProgressStep[];
   id: string,
   name: string,
   versionId: string,
@@ -263,9 +266,10 @@ export interface IWorkflowNodeSchema {
 export interface IWorkflowInitNodeRes extends IApiResponse<{ initNode: IWorkflowNodeSchema }> { }
 
 export interface IWorkflowAction {
+    targetNodeName?: string,
   id: string,
   name: string,
-  type: 'accept' | 'reject' | 'other' | 'add_comment' | 'forward' | 'consult' | 'consult_submit',
+  type: 'save_draft' | 'accept' | 'reject' | 'other' | 'add_comment' | 'forward' | 'consult' | 'consult_submit',
   props: IWorkflowEdgeProps,
 }
 

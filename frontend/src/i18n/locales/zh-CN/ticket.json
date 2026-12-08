@@ -51,5 +51,22 @@
   "externalData": {
     "empty": "暂无数据",
     "loadError": "外部数据加载失败：{{message}}"
+  },
+  "progress": {
+    "title": "流程进度",
+    "loading": "加载流程进度",
+    "retry": "重试",
+    "error": "流程进度加载失败，请重试",
+    "current": "当前节点",
+    "visited": "已流经",
+    "pending": "未流经",
+    "candidates": "配置候选人（实际处理人以流转结果为准）",
+    "processors": "处理人（最多三位）",
+    "phone": "电话",
+    "email": "邮箱",
+    "empty": "未填写",
+    "noProcessors": "暂无可显示的处理人，可能尚未分配或由系统自动处理",
+    "topThree": "共 {{count}} 位，仅显示前三位",
+    "close": "关闭"
   }
 }

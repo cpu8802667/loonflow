@@ -33,6 +33,7 @@ import NodePanel from './NodePanel';
 import PropertyPanel from './PropertyPanel';
 import Toolbar from './Toolbar';
 import { getLayoutedNodes } from './dagreLayout';
+import { routeWorkflowEdges } from './edgeRouting';
 
 // edge definition, move to the outside of the component to avoid re-creation
 const edgeTypes: EdgeTypes = {
@@ -151,6 +152,10 @@ function WorkflowProcess({
 
     const [nodes, setNodes, onNodesChangeBase] = useNodesState(initialNodes);
     const [edges, setEdges, onEdgesChangeBase] = useEdgesState(initialEdges);
+    const nodesRef = useRef(nodes);
+    const edgesRef = useRef(edges);
+    nodesRef.current = nodes;
+    edgesRef.current = edges;
     const [selectedElement, setSelectedElement] = useState<Node | Edge | null>(null);
     const [propertyPanelOpen, setPropertyPanelOpen] = useState(false);
     const [snackbarOpen, setSnackbarOpen] = useState(false);
@@ -237,6 +242,16 @@ function WorkflowProcess({
             onProcessSchemaChange(newProcessSchema);
         }
     }, [onProcessSchemaChange]);
+
+    // Keep state updater functions pure: history and parent notifications happen once per edit.
+    const commitGraph = useCallback((newNodes: Node[], newEdges: Edge[]) => {
+        nodesRef.current = newNodes;
+        edgesRef.current = newEdges;
+        setNodes(newNodes);
+        setEdges(newEdges);
+        saveToHistory(newNodes, newEdges);
+        notifyParentChange(newNodes, newEdges);
+    }, [setNodes, setEdges, saveToHistory, notifyParentChange]);
 
     // custom node change handling, add the logic to notify the parent component
     const onNodesChange = useCallback((changes: NodeChange[]) => {
@@ -339,14 +354,9 @@ function WorkflowProcess({
             };
 
             console.log('onConnect: creating new edge:', newEdge);
-            setEdges((eds) => {
-                const newEdges = addEdge(newEdge, eds);
-                saveToHistory(nodes, newEdges);
-                notifyParentChange(nodes, newEdges);
-                return newEdges;
-            });
+            commitGraph(nodesRef.current, addEdge(newEdge, edgesRef.current));
         },
-        [setEdges, nodes, saveToHistory, notifyParentChange, getEdgeNameAndType]
+        [nodes, commitGraph, getEdgeNameAndType]
     );
 
 
@@ -550,50 +560,28 @@ function WorkflowProcess({
                 }
             },
         };
-        setNodes((nds) => {
-            const newNodes = [...nds, newNode];
-            saveToHistory(newNodes, edges);
-            notifyParentChange(newNodes, edges);
-            return newNodes;
-        });
-    }, [setNodes, edges, saveToHistory, notifyParentChange]);
+        commitGraph([...nodesRef.current, newNode], edgesRef.current);
+    }, [commitGraph]);
 
-    // update node properties
     const onUpdateNodeProperties = useCallback((nodeId: string, properties: any) => {
-        console.log('onUpdateNodeProperties:', nodeId, properties);
-        setNodes((nds) => {
-            const newNodes = nds.map((node) =>
-                node.id === nodeId
-                    ? {
-                        ...node,
-                        data: {
-                            ...node.data,
-                            properties,
-                            // if the name property is modified, also update the label
-                            ...(properties.name && { label: properties.name })
-                        }
-                    }
-                    : node
-            );
-            saveToHistory(newNodes, edges);
-            notifyParentChange(newNodes, edges);
-            return newNodes;
-        });
-    }, [setNodes, edges, saveToHistory, notifyParentChange]);
+        const current = nodesRef.current;
+        const node = current.find(item => item.id === nodeId);
+        if (!node || JSON.stringify(node.data.properties) === JSON.stringify(properties)) return;
+        const updated = current.map(item => item.id === nodeId ? {
+            ...item, data: { ...item.data, properties, ...(properties.name && { label: properties.name }) }
+        } : item);
+        commitGraph(updated, edgesRef.current);
+    }, [commitGraph]);
 
-    // update edge properties
     const onUpdateEdgeProperties = useCallback((edgeId: string, properties: any) => {
-        setEdges((eds) => {
-            const newEdges = eds.map((edge) =>
-                edge.id === edgeId
-                    ? { ...edge, data: { ...edge.data, properties } }
-                    : edge
-            );
-            saveToHistory(nodes, newEdges);
-            notifyParentChange(nodes, newEdges);
-            return newEdges;
-        });
-    }, [setEdges, nodes, saveToHistory, notifyParentChange]);
+        const current = edgesRef.current;
+        const edge = current.find(item => item.id === edgeId);
+        if (!edge || JSON.stringify(edge.data?.properties) === JSON.stringify(properties)) return;
+        const updated = current.map(item => item.id === edgeId ? {
+            ...item, data: { ...item.data, properties }
+        } : item);
+        commitGraph(nodesRef.current, updated);
+    }, [commitGraph]);
 
     // toolbar operations
     const handleClear = useCallback(() => {
@@ -631,35 +619,17 @@ function WorkflowProcess({
     }, [historyIndex, history, setNodes, setEdges, notifyParentChange]);
 
     const handleDelete = useCallback(() => {
-        if (selectedElement) {
-            if ('source' in selectedElement) {
-                // delete edge
-                setEdges((eds) => {
-                    const newEdges = eds.filter((edge) => edge.id !== selectedElement.id);
-                    saveToHistory(nodes, newEdges);
-                    notifyParentChange(nodes, newEdges);
-                    return newEdges;
-                });
-            } else {
-                // delete node and related edges
-                const nodeId = selectedElement.id;
-                setNodes((nds) => {
-                    const newNodes = nds.filter((node) => node.id !== nodeId);
-                    setEdges((eds) => {
-                        const newEdges = eds.filter((edge) =>
-                            edge.source !== nodeId && edge.target !== nodeId
-                        );
-                        saveToHistory(newNodes, newEdges);
-                        notifyParentChange(newNodes, newEdges);
-                        return newEdges;
-                    });
-                    return newNodes;
-                });
-            }
-            setSelectedElement(null);
-            setPropertyPanelOpen(false);
+        if (!selectedElement) return;
+        const id = selectedElement.id;
+        if ('source' in selectedElement) {
+            commitGraph(nodesRef.current, edgesRef.current.filter(edge => edge.id !== id));
+        } else {
+            commitGraph(nodesRef.current.filter(node => node.id !== id),
+                edgesRef.current.filter(edge => edge.source !== id && edge.target !== id));
         }
-    }, [selectedElement, setNodes, setEdges, nodes, saveToHistory, notifyParentChange]);
+        setSelectedElement(null);
+        setPropertyPanelOpen(false);
+    }, [selectedElement, commitGraph]);
 
     const handleAutoLayout = useCallback(() => {
         if (nodes.length === 0) {
@@ -693,12 +663,7 @@ function WorkflowProcess({
                         }
                     }
                 };
-                setEdges((eds) => {
-                    const newEdges = [...eds, newEdge];
-                    saveToHistory(nodes, newEdges);
-                    notifyParentChange(nodes, newEdges);
-                    return newEdges;
-                });
+                commitGraph(nodesRef.current, [...edgesRef.current, newEdge]);
             } else {
                 // copy node
                 const newNode: Node = {
@@ -716,18 +681,18 @@ function WorkflowProcess({
                         }
                     }
                 };
-                setNodes((nds) => {
-                    const newNodes = [...nds, newNode];
-                    saveToHistory(newNodes, edges);
-                    notifyParentChange(newNodes, edges);
-                    return newNodes;
-                });
+                commitGraph([...nodesRef.current, newNode], edgesRef.current);
             }
             setSelectedElement(null);
             setPropertyPanelOpen(false);
         }
-    }, [selectedElement, setNodes, setEdges, nodes, edges, saveToHistory, notifyParentChange, t]);
+    }, [selectedElement, commitGraph, t]);
 
+
+    const displayEdges = useMemo(() => {
+        const routes = routeWorkflowEdges(nodes, edges);
+        return edges.map(edge => ({ ...edge, data: { ...edge.data, routing: routes.get(edge.id) } }));
+    }, [nodes, edges]);
 
     const propertyPanelComponent = useMemo(() => (
         <PropertyPanel
@@ -741,7 +706,7 @@ function WorkflowProcess({
 
     return (
         <ReactFlowProvider>
-            <Box sx={{ display: 'flex', height: '100vh', width: '100vw' }}>
+            <Box sx={{ display: 'flex', height: simpleViewMode ? '70vh' : 'calc(100vh - 160px)', minHeight: 360, width: '100%', minWidth: 0 }}>
                 {/* left node panel */}
                 {!simpleViewMode ?
                     <Box sx={{ width: 280, borderRight: 1, borderColor: 'divider' }}>
@@ -749,7 +714,7 @@ function WorkflowProcess({
                     </Box> : null}
 
                 {/* main content area */}
-                <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                     {/* top toolbar */}
                     {!simpleViewMode ?
                         <Toolbar
@@ -770,7 +735,7 @@ function WorkflowProcess({
                     <Box sx={{ flex: 1, position: 'relative' }} ref={reactFlowWrapper}>
                         <ReactFlow
                             nodes={nodes}
-                            edges={edges}
+                            edges={displayEdges}
                             onNodesChange={onNodesChange}
                             onEdgesChange={onEdgesChange}
                             onConnect={onConnect}

@@ -8,22 +8,21 @@ import {
   DialogContent,
   Paper,
   TextField,
-  Tooltip,
   Typography
 } from "@mui/material";
-import Grid from '@mui/material/Grid2';
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from 'react-i18next';
 
-import { HelpOutline as HelpIcon } from '@mui/icons-material';
 import useSnackbar from "../../../hooks/useSnackbar";
-import { getTicketDetailActions, getTicketDetailAdminActions, getTicketDetailForm, handleTicket, newTicket } from "../../../services/ticket";
+import { getTicketDetailActions, getTicketDetailAdminActions, getTicketDetailForm, handleTicket, newTicket, saveTicketDraft } from "../../../services/ticket";
 import { getSimpleUsers } from '../../../services/user';
 import { getTicketCreationActions, getTicketCreationForm } from "../../../services/workflow";
 import { ISimpleUser } from '../../../types/user';
 import { IFormSchema, IWorkflowAction, IWorkflowComponent, IWorkflowComponentRow } from "../../../types/workflow";
-import RenderFormComponent from "../../Workflow/WorkflowForm/RenderFormComponent";
+import FormFields from './FormFields';
 import getButtonProps from './getButtonProps';
+import TicketProgress from './TicketProgress';
+import { useFocusedSidebar } from '../../SidebarState';
 import TicketHistory from './TicketFlowHistory';
 import WorkflowDiagram from "./WorkflowDiagram";
 
@@ -31,7 +30,7 @@ interface TicketDetailProps {
   workflowId?: string;
   workflowVersionName?: string;
   ticketId?: string;
-  onTicketHandledChange?: (ticketId: string) => void;
+  onTicketHandledChange?: (ticketId: string, actionType?: string) => void;
   refreshToken?: number;
 }
 
@@ -41,8 +40,10 @@ interface IOption {
   value: string;
 }
 function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandledChange, refreshToken }: TicketDetailProps) {
+  useFocusedSidebar();
   const { t } = useTranslation();
 
+  const [savingDraft, setSavingDraft] = useState(false);
   const [formActions, setFormActions] = useState<any>();
   const [adminFormActions, setAdminFormActions] = useState<any>();
   const [actionBaseNodeId, setActionBaseNodeId] = useState<string>();
@@ -164,7 +165,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
           if (rowComponent.type === 'row') {
             return {
               ...rowComponent,
-              children: (rowComponent as IWorkflowComponentRow).children.map((fieldComponent: IWorkflowComponent) => {
+              children: (rowComponent as IWorkflowComponentRow).children.filter(field => field.componentPermission !== 'hidden').map((fieldComponent: IWorkflowComponent) => {
                 if (fieldComponent.componentKey === component.componentKey) {
                   return {
                     ...fieldComponent,
@@ -200,7 +201,25 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
     }
   };
   const handleActionClick = async (action: IWorkflowAction) => {
-    console.log('action', action)
+    if (action.type === 'save_draft') {
+      if (savingDraft) return;
+      setSavingDraft(true);
+      try {
+        const draftFields: Record<string, any> = {};
+        formSchema?.componentInfoList.forEach(row => {
+          if (row.type !== 'row') return;
+          (row as IWorkflowComponentRow).children.forEach(field => {
+            const value = field.props.value ?? field.props.defaultValue;
+            if (value !== undefined) draftFields[field.componentKey] = value;
+          });
+        });
+        const res = await saveTicketDraft({ workflowId, workflowVersion: workflowVersionName, ticketId, fields: { ...draftFields, ...fields } });
+        if (res.code === 0) { showMessage('草稿已保存，可在“我的申请”继续填写', 'success'); onTicketHandledChange?.(res.data.ticketId, 'save_draft'); }
+        else showMessage(res.msg, 'error');
+      } catch { showMessage('草稿保存失败，请重试', 'error'); }
+      finally { setSavingDraft(false); }
+      return;
+    }
     if (ticketId) {
       // handle ticket
       console.log('ticketId', ticketId)
@@ -225,7 +244,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
         if (res.code === 0) {
           showMessage(t('ticket.ticketHandled'), 'success')
           if (onTicketHandledChange) {
-            onTicketHandledChange(res.data.ticketId)
+            onTicketHandledChange(res.data.ticketId, action.type)
           }
         } else {
           showMessage(res.msg, 'error')
@@ -263,7 +282,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
     if (res.code === 0) {
       showMessage(t('common.operationSuccess'), 'success')
       if (onTicketHandledChange) {
-        onTicketHandledChange(res.data.ticketId)
+        onTicketHandledChange(res.data.ticketId, actionType)
       }
     } else {
       showMessage(res.msg, 'error')
@@ -272,20 +291,27 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
   }
 
   return (
-    <>
+    <Box sx={{ width: '100%', minWidth: 0, bgcolor: '#f5f6f8', p: { xs: 1, md: 2 }, borderRadius: 1 }}>
+      <Box sx={{ mb: 2 }}>
+        <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1.5 }}>{workflowId ? '新建工单' : '工单详情'}</Typography>
+        {ticketId ? <TicketProgress ticketId={ticketId} refreshToken={refreshToken} />
+          : <TicketProgress initialSteps={formSchema?.workflowMetadata?.creationSteps} />}
+      </Box>
       <Paper
         sx={{
           flex: 1,
-          p: 3,
+          p: { xs: 2, md: 3 },
+          boxShadow: 'none',
+          borderRadius: 1,
           overflow: 'auto',
           backgroundColor: 'background.paper',
           border: '1px solid',
           borderColor: 'divider'
         }}
       >
-        <Typography variant="h6" marginBottom={2}>
+        <Typography variant="subtitle1" fontWeight={600} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, pb: 2, mb: 2, borderBottom: '1px solid', borderColor: '#e5e9ef' }}>
 
-          {workflowId ? 'New Ticket' : 'Ticket Detail'}
+          表单详情
           <Button variant="text" onClick={() => setOpenWorkflowDiagram(true)}>
             {formSchema?.workflowMetadata?.ticketDetailTitle
               ?? (formSchema?.workflowMetadata?.name && formSchema?.workflowMetadata?.versionName
@@ -293,93 +319,41 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
                 : formSchema?.workflowMetadata?.name)}
           </Button>
         </Typography>
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {formSchema?.componentInfoList.map((component) => {
-            if (component.type === 'row') {
-              return (
-                <Grid container spacing={2} key={component.id}>
-                  {(component as IWorkflowComponentRow).children.map((fieldComponent: IWorkflowComponent) => (
-                    <Grid
-                      key={fieldComponent.id}
-                      size={fieldComponent.layout.span || 12}
-                    >
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                          <Typography
-                            variant="body2"
-                            fontWeight="medium"
-                            sx={{
-                              minWidth: 80,
-                            }}
-                          >
-                            {fieldComponent.componentName}
-                            {fieldComponent.componentPermission === 'required' && (
-                              <Box component="span" sx={{ color: 'error.main', ml: 0.25 }}>*</Box>
-                            )}
-                            {fieldComponent.description && (
-                              <Tooltip
-                                title={fieldComponent.description}
-                                placement="top"
-                                arrow
-                              >
-                                <HelpIcon
-                                  sx={{
-                                    fontSize: 16,
-                                    color: 'text.secondary',
-                                    cursor: 'help',
-                                    ml: 0.25
-                                  }}
-                                />
-                              </Tooltip>
-                            )}
-                          </Typography>
-                        </Box>
-                        <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', minHeight: 40 }}>
-                          <RenderFormComponent
-                            component={fieldComponent}
-                            handleComponentUpdate={(updatedComponent) => {
-                              updateFormValue(updatedComponent)
-                            }}
-                            ticketId={ticketId}
-                          />
-                        </Box>
-                      </Box>
-                    </Grid>
-                  ))}
-                </Grid>
-              );
-            }
-            return null;
-          })}
-        </Box>
-        <Box sx={{ display: 'flex', justifyContent: 'flex-start', gap: 2, mt: 2 }}>
-          {formActions?.map((action: IWorkflowAction) => {
-            const buttonProps = getButtonProps(action.type);
-
-            return (
-              <Button
-                key={action.id}
-                {...buttonProps}
-                onClick={() => {
-                  handleActionClick(action)
-                }}
-              >
-                {['add_comment', 'forward', 'consult', 'consult_submit', 'withdraw'].indexOf(action.type) !== -1 ? t('ticket.actionName.' + action.type) : action.name}
-              </Button>
-            );
+        <FormFields schema={formSchema} ticketId={ticketId} onChange={updateFormValue} />
+        <Box sx={{ mt: 2.5, pt: 2.5, borderTop: '1px solid', borderColor: '#e5e9ef' }}>
+          {[false, true].map(auxiliary => {
+            const availableActions = workflowId ? [{ id: 'save_draft', name: '保存', type: 'save_draft', props: {} }, ...(formActions || [])] : (formActions || []);
+            const actions = availableActions.filter((action: IWorkflowAction) =>
+              ['add_comment', 'forward', 'consult', 'withdraw'].includes(action.type) === auxiliary);
+            if (!actions.length) return null;
+            return <Box key={String(auxiliary)} aria-label={auxiliary ? '辅助操作' : '流程操作'}
+              sx={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 1.5,
+                mt: auxiliary ? 2 : 0, pt: auxiliary ? 2 : 0,
+                borderTop: auxiliary ? '1px dashed #e5e9ef' : 'none' }}>
+              {actions.map((action: IWorkflowAction) => {
+                const translated = ['add_comment', 'forward', 'consult', 'consult_submit', 'withdraw'].includes(action.type);
+                const duplicateName = actions.filter((item: IWorkflowAction) => item.name === action.name).length > 1;
+                const label = translated ? t('ticket.actionName.' + action.type)
+                  : duplicateName && action.targetNodeName ? `${action.name} → ${action.targetNodeName}` : action.name;
+                return <Button key={action.id} disabled={savingDraft} size="small" {...getButtonProps(action.type)}
+                  onClick={() => handleActionClick(action)}>{label}</Button>;
+              })}
+            </Box>;
           })}
         </Box>
       </Paper>
-      {ticketId && (
+      {!!ticketId && !!adminFormActions?.length && (
         <Paper sx={{ mt: 2, p: 2, border: '1px solid', borderColor: 'divider' }}>
-          <Typography variant="h6" sx={{ mb: 1 }}>{t('common.adminActions')}</Typography>
-          <Box sx={{ display: 'flex', justifyContent: 'flex-start', gap: 2, mt: 2 }}>
+          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>{t('common.adminActions')}</Typography>
+          <Box sx={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 1.5, mt: 2.5, pt: 2.5, borderTop: '1px solid', borderColor: '#e5e9ef' }}>
             {adminFormActions?.map((action: IWorkflowAction) => {
               const buttonProps = getButtonProps(action.type);
               return (
                 <Button
                   key={action.id}
-                  {...buttonProps}
+                  size="small"
+                sx={{ minWidth: 88 }}
+                {...buttonProps}
                   onClick={() => {
                     handleActionClick(action)
                   }}
@@ -397,6 +371,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
           <TicketHistory ticketId={ticketId} refreshToken={refreshToken} />
         )
       }
+      {!ticketId && <TicketHistory />}
       <Dialog
         maxWidth="lg"
         fullWidth
@@ -467,7 +442,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
           <Button onClick={() => handleDialogActionSubmit(dialogActionType)}>{t('common.submit')}</Button>
         </DialogActions>
       </Dialog>
-    </>
+    </Box>
   );
 }
 

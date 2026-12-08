@@ -1,170 +1,58 @@
-import { ISimpleWorkflowEntity } from '@/types/workflow';
-import { Link } from '@mui/material';
-import Autocomplete from '@mui/material/Autocomplete';
-import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
-import CardContent from '@mui/material/CardContent';
-import Dialog from '@mui/material/Dialog';
-import DialogContent from '@mui/material/DialogContent';
-import Grid from '@mui/material/Grid2';
-import TextField from '@mui/material/TextField';
-import React, { useEffect, useState } from 'react';
+import { Box, Button, Card, CardContent, Typography, Autocomplete, TextField, Link } from '@mui/material';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { ISimpleWorkflowEntity } from '../types/workflow';
 import useSnackbar from '../hooks/useSnackbar';
 import { getSimpleWorkflowList } from '../services/workflow';
 import TicketDetail from './Ticket/TicketDetail';
-import TicketList from './Ticket/TicketList';
 
-
-function Workbench() {
-  const [workflowList, setWorkflowList] = useState<ISimpleWorkflowEntity[]>([]);
-  const [workflowValue, setWorkflowValue] = useState<ISimpleWorkflowEntity | null>(null);
-  const [openTicketDetail, setOpenTicketDetail] = useState(false);
-  const [openedTicketId, setOpenedTicketId] = useState<string | null>(null);
-  const [newTicketWorkflowId, setNewTicketWorkflowId] = useState<string | null>(null);
-  const [ticketListRefreshToken, setTicketListRefreshToken] = useState<number>(0);
-
+export default function Workbench() {
+  const [workflows, setWorkflows] = useState<ISimpleWorkflowEntity[]>([]);
+  const [selected, setSelected] = useState<ISimpleWorkflowEntity | null>(null);
+  const [activeWorkflow, setActiveWorkflow] = useState<string>('');
+  const [ticketId, setTicketId] = useState<string>('');
+  const [refreshToken, setRefreshToken] = useState(0);
   const { showMessage } = useSnackbar();
   const { t } = useTranslation();
   const navigate = useNavigate();
-
-
   useEffect(() => {
-    const fetchSimpleWorkflow = async () => {
-      try {
-        const res = await getSimpleWorkflowList('', 1, 10000);
-        if (res.code === 0) {
-          console.log('res.data.wokflow_info_listres.data.wokflow_info_list:', res)
-          setWorkflowList(res.data.workflowInfoList);
-        } else {
-          showMessage(res.msg, 'error');
-        }
-      } catch (error: any) {
-        showMessage(error.message, 'error');
-        console.log(error);
-      }
-
-    };
-    fetchSimpleWorkflow();
-
-  }, [showMessage])
-
-  const handleClose = () => {
-    setOpenTicketDetail(false);
-    setOpenedTicketId(null);
-    setNewTicketWorkflowId(null);
-  }
-
-  const handleTicketHandledChange = (ticketId: string) => {
-    if (openedTicketId) {
-      // handle ticket
-      showMessage(t('ticket.ticketHandled'), 'success')
-    } else {
-      // new ticket
-      const messageWithLink = (
-        <>
-          {t('ticket.ticketCreated')}
-          <Link
-            component="button"
-            variant="body2"
-            onClick={() => {
-              setOpenedTicketId(ticketId);
-              setNewTicketWorkflowId(null);
-              setOpenTicketDetail(true);
-            }}
-            sx={{
-              ml: 1,
-              color: 'inherit',
-              textDecoration: 'underline',
-              cursor: 'pointer',
-              '&:hover': {
-                textDecoration: 'underline'
-              }
-            }}
-          >
-            {t('common.detail')}
-          </Link>
-        </>
-      );
-      showMessage(messageWithLink, 'success');
-    }
-    setOpenTicketDetail(false);
-    setOpenedTicketId('');
-    setNewTicketWorkflowId(null);
-    // 触发 TicketList 刷新
-    setTicketListRefreshToken((prev) => prev + 1);
-  }
-
-  const hasWorkflow = workflowList.length > 0;
-
-  return (
-    <React.Fragment>
-      <Card>
-        <CardContent>
-          <Grid container spacing={1} justifyContent="left" alignItems="center">
-            {/* 搜索部分 */}
-            <Grid size={{ xs: 8, sm: 6, md: 4 }}>
-              <Autocomplete
-                value={workflowValue}
-                onChange={(event, newValue) => setWorkflowValue(newValue)}
-                getOptionLabel={(option) => option.name}
-                disablePortal
-                disabled={!hasWorkflow}
-                noOptionsText={t('ticket.noWorkflowOption')}
-                options={workflowList}
-                sx={{ marginLeft: 0, marginRight: 0 }}
-                renderInput={(params) => <TextField {...params} label={t('ticket.selectWorkflowForNewTicket')} />}
-              />
-            </Grid>
-            <Grid size={{ xs: 4, sm: 3, md: 2 }} justifyContent="left" >
-              <Button
-                variant="outlined"
-                sx={{ marginLeft: 0, marginRight: 0, height: '55px' }}
-                disabled={!workflowValue || !hasWorkflow}
-                onClick={() => {
-                  if (!workflowValue) return;
-                  setNewTicketWorkflowId(workflowValue?.workflowId ?? '');
-                  setOpenTicketDetail(true);
-                }}
-              >
-                {t('ticket.newTicket')}
-              </Button>
-            </Grid>
-            {!hasWorkflow && (
-              <Grid size={12}>
-                {t('ticket.noWorkflowGuidePrefix')}
-                <Link
-                  component="button"
-                  variant="body2"
-                  onClick={() => navigate('/workflow')}
-                  sx={{ ml: 1 }}
-                >
-                  {t('ticket.goCreateWorkflow')}
-                </Link>
-              </Grid>
-            )}
-          </Grid>
-        </CardContent>
-      </Card>
-
-      <TicketList category="duty" refreshToken={ticketListRefreshToken} />
-      <Dialog
-        maxWidth="lg"
-        fullWidth
-        open={openTicketDetail}
-        onClose={handleClose}
-        aria-labelledby="alert-dialog-title"
-        aria-describedby="alert-dialog-description"
-      >
-        <DialogContent>
-          <TicketDetail workflowId={newTicketWorkflowId ?? ''} ticketId={openedTicketId ?? ''} onTicketHandledChange={handleTicketHandledChange} />
-        </DialogContent>
-      </Dialog>
-
-
-    </React.Fragment>
-  )
+    let cancelled = false;
+    getSimpleWorkflowList('', 1, 10000).then(res => {
+      if (cancelled) return;
+      if (res.code === 0) setWorkflows(res.data.workflowInfoList);
+      else showMessage(res.msg, 'error');
+    }).catch(error => { if (!cancelled) showMessage(error.message, 'error'); });
+    return () => { cancelled = true; };
+  }, [showMessage]);
+  return <Box sx={{ width: '100%', minWidth: 0 }}>
+    <Card variant="outlined" sx={{ mb: 3 }}>
+      <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+        <Typography variant="h5" fontWeight={600} sx={{ mb: 1 }}>工作台</Typography>
+        <Typography color="text.secondary" variant="body2" sx={{ mb: 3 }}>选择工作流后新建工单，在下方完成填写与提交。</Typography>
+        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Autocomplete value={selected} options={workflows} getOptionLabel={option => option.name}
+            isOptionEqualToValue={(a, b) => a.workflowId === b.workflowId}
+            onChange={(_, value) => setSelected(value)} noOptionsText={t('ticket.noWorkflowOption')}
+            sx={{ flex: '1 1 320px', maxWidth: 640 }}
+            renderInput={params => <TextField {...params} label={t('ticket.selectWorkflowForNewTicket')} size="small" />} />
+          <Button variant="contained" disabled={!selected || (!!activeWorkflow && !ticketId)} onClick={() => {
+            if (!selected) return;
+            setTicketId(''); setActiveWorkflow(selected.workflowId);
+          }}>{t('ticket.newTicket')}</Button>
+          <Button variant="outlined" onClick={() => navigate('/ticket/duty')}>查看待办</Button>
+        </Box>
+        {!workflows.length && <Typography variant="body2" sx={{ mt: 2 }}>{t('ticket.noWorkflowGuidePrefix')}
+          <Link component="button" onClick={() => navigate('/workflow')}>{t('ticket.goCreateWorkflow')}</Link>
+        </Typography>}
+      </CardContent>
+    </Card>
+    {activeWorkflow || ticketId ? <TicketDetail key={ticketId || activeWorkflow}
+      workflowId={ticketId ? undefined : activeWorkflow} ticketId={ticketId || undefined} refreshToken={refreshToken}
+      onTicketHandledChange={(id, actionType) => { if (ticketId && actionType && !['add_comment', 'save_draft'].includes(actionType)) { navigate('/ticket/duty'); return; } if (actionType !== 'save_draft') showMessage(ticketId ? t('ticket.ticketHandled') : t('ticket.ticketCreated'), 'success'); setTicketId(id); setRefreshToken(value => value + 1); }} />
+      : <Box sx={{ textAlign: 'center', py: 8, border: '1px dashed', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
+        <Typography variant="h6" sx={{ mb: 1 }}>开始填写新工单</Typography>
+        <Typography color="text.secondary">选择上方工作流并点击“新建工单”，表单将在这里展开。</Typography>
+      </Box>}
+  </Box>;
 }
-
-export default Workbench;

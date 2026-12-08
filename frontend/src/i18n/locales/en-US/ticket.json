@@ -51,5 +51,22 @@
   "externalData": {
     "empty": "No data",
     "loadError": "Failed to load external data: {{message}}"
+  },
+  "progress": {
+    "title": "Workflow progress",
+    "loading": "Loading workflow progress",
+    "retry": "Retry",
+    "error": "Unable to load workflow progress",
+    "current": "Current",
+    "visited": "Visited",
+    "pending": "Not visited",
+    "candidates": "Configured candidates (actual assignment may change)",
+    "processors": "Processors (up to three)",
+    "phone": "Phone",
+    "email": "Email",
+    "empty": "Not provided",
+    "noProcessors": "No processor available; assignment may be pending or automated",
+    "topThree": "Showing three of {{count}} people",
+    "close": "Close"
   }
 }

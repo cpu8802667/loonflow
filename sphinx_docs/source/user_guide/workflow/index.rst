@@ -6,3 +6,4 @@
 
    new_update_workflow
    workflow_version
+   workflow_drafts

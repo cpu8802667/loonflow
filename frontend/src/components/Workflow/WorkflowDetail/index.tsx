@@ -26,20 +26,22 @@ import WorkflowForm from '../WorkflowForm';
 import WorkflowProcess from '../WorkflowProcess';
 import checkWorkflowCompatibility from './checkWorkflowCompatibility';
 import { checkWorkflowProblems } from './WorkflowValidation';
+import useWorkflowDraft from './useWorkflowDraft';
+import DraftLibrary from './DraftLibrary';
+import Typography from '@mui/material/Typography';
 
-function WorkflowDetail() {
+function WorkflowDetailEditor() {
     const { t } = useTranslation();
     const [searchParams] = useSearchParams();
     const { workflowId } = useParams();
     const [activeTab, setActiveTab] = useState('basicInfo');
     const [workflowDetailInfo, setWorkflowDetailInfo] = useState<IWorkflowFullDefinition>(createEmptyWorkflowFullDefinition());
     const [workflowSourceDetailInfo, setWorkflowSourceDetailInfo] = useState<IWorkflowFullDefinition | null>(null);
-    const [showConfirmDialog, setShowConfirmDialog] = useState(false);
-    const [hasCheckedDraft, setHasCheckedDraft] = useState(false);
     const [isInitialized, setIsInitialized] = useState(false);
     const [problems, setProblems] = useState<string[]>([]);
     const [showVersionDialog, setShowVersionDialog] = useState(false);
     const [versionName, setVersionName] = useState('');
+    const [publishing, setPublishing] = useState(false);
     const [isCheckingCompatibility, setIsCheckingCompatibility] = useState(false);
     const [isCompatible, setIsCompatible] = useState(true);
     const [compatibilityMessages, setCompatibilityMessages] = useState<string[]>([]);
@@ -49,124 +51,35 @@ function WorkflowDetail() {
     const versionPathName = searchParams.get('version_name') || '';
 
     const NEW_WORKFLOW_ID = '00000000-0000-0000-0000-000000000000';
-    const STORAGE_KEY = 'workflow_draft';
-    const EXIST_STORAGE_KEY = 'workflow_exist_draft';
+    const requestedId = searchParams.get('draft_id');
+    const requestedRevision = Number(searchParams.get('draft_revision')) || undefined;
+    const draft = useWorkflowDraft(workflowDetailInfo, setWorkflowDetailInfo, isInitialized,
+        workflowId || NEW_WORKFLOW_ID, versionPathName || workflowSourceDetailInfo?.basicInfo.version || '', requestedId, requestedRevision);
 
-    // 保存到 localStorage
-    const saveToLocalStorage = useCallback((data: IWorkflowFullDefinition) => {
-        if (data.basicInfo.id.startsWith('temp_')) {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                data,
-                timestamp: Date.now()
-            }));
-        } else {
-            localStorage.setItem(EXIST_STORAGE_KEY, JSON.stringify({
-                data,
-                timestamp: Date.now()
-            }));
-        }
-    }, []);
-
-    // 从 localStorage 加载
-    const loadFromLocalStorage = useCallback((): IWorkflowFullDefinition | null => {
-        const stored = localStorage.getItem(STORAGE_KEY);
-        if (stored) {
-            try {
-                const parsed = JSON.parse(stored);
-                return parsed.data;
-            } catch (error) {
-                console.error('Failed to parse localStorage data:', error);
-                return null;
-            }
-        }
-        return null;
-    }, []);
-
-    // 清空 localStorage
-    const clearLocalStorage = useCallback(() => {
-        localStorage.removeItem(STORAGE_KEY);
-    }, []);
-
-    const fetchWorkflowFromAPI = useCallback(async (id: string, versionName?: string): Promise<IWorkflowFullDefinition | null> => {
-        try {
-            const response = await getWorkflowDetail(id, versionName);
-            if (response.code === 0) {
-                const data = response.data.workflowFullDefination;
-                saveToLocalStorage(data);
-                return data;
-            } else {
-                throw new Error(response.msg);
-            }
-        } catch (error) {
-            console.error('Failed to fetch workflow:', error);
-            showMessage(t('common.fetchWorkflowFailed'), 'error');
-            return null;
-        }
-    }, [showMessage, t, saveToLocalStorage]);
-
-    // 处理确认对话框
-    const handleConfirmLoad = useCallback(() => {
-        const storedData = loadFromLocalStorage();
-        if (storedData) {
-            setWorkflowDetailInfo(storedData);
-        }
-        setIsInitialized(true);
-        setShowConfirmDialog(false);
-    }, [loadFromLocalStorage]);
-
-    const handleConfirmClear = useCallback(() => {
-        clearLocalStorage();
-        setIsInitialized(true);
-        setShowConfirmDialog(false);
-    }, [clearLocalStorage]);
-
-    // 初始化数据
     useEffect(() => {
-        const initializeWorkflow = async () => {
-            if (workflowId === NEW_WORKFLOW_ID) {
-                // 新增工作流 - 只在第一次检查草稿
-                if (!hasCheckedDraft) {
-                    const storedData = loadFromLocalStorage();
-                    if (storedData && Object.keys(storedData).length > 0) {
-                        setShowConfirmDialog(true);
-                    } else {
-                        // 如果没有草稿，设置初始化完成标记
-                        setIsInitialized(true);
-                    }
-                    setHasCheckedDraft(true);
-                }
-            } else {
-                // 查看现有工作流
-                const data = await fetchWorkflowFromAPI(workflowId!, versionPathName);
-
-                if (data) {
-                    console.log('data2222:', data);
-                    setWorkflowDetailInfo(data);
-                    setWorkflowSourceDetailInfo(data);
-                }
+        if (isInitialized) return;
+        let cancelled = false;
+        if (workflowId === NEW_WORKFLOW_ID) { setIsInitialized(true); return; }
+        const load = async () => {
+            try {
+                const response = await getWorkflowDetail(workflowId!, versionPathName);
+                if (cancelled) return;
+                if (response.code !== 0) throw new Error(response.msg);
+                setWorkflowDetailInfo(response.data.workflowFullDefination);
+                setWorkflowSourceDetailInfo(response.data.workflowFullDefination);
                 setIsInitialized(true);
+            } catch {
+                if (!cancelled) showMessage(t('common.fetchWorkflowFailed'), 'error');
             }
         };
-        initializeWorkflow();
-    }, [workflowId, fetchWorkflowFromAPI, hasCheckedDraft, loadFromLocalStorage, versionPathName]);
+        void load();
+        return () => { cancelled = true; };
+    }, [workflowId, versionPathName, showMessage, t, isInitialized]);
 
-    // 当 workflowId 变化时重置草稿检查状态
-    // useEffect(() => {
-    //     setHasCheckedDraft(false);
-    //     setIsInitialized(false);
-    //     setWorkflowSourceDetailInfo(null); // 重置原始数据
-    // }, [workflowId]);
-
-    // 当 workflowDetailInfo 变化时保存到 localStorage（延迟保存，避免频繁更新）
-    useEffect(() => {
-        if (workflowId === NEW_WORKFLOW_ID && isInitialized && Object.keys(workflowDetailInfo).length > 0) {
-            const timeoutId = setTimeout(() => {
-                saveToLocalStorage(workflowDetailInfo);
-            }, 1000); // 延迟1秒保存，避免频繁更新
-
-            return () => clearTimeout(timeoutId);
-        }
-    }, [workflowDetailInfo, workflowId, isInitialized, saveToLocalStorage]);
+    const handleSaveDraft = async (copy = false) => {
+        const saved = await draft.save(copy);
+        showMessage(t(saved ? 'workflow.draft.saved' : 'workflow.draft.saveFailed'), saved ? 'success' : 'warning');
+    };
 
     const handleTabChange = useCallback((event: React.SyntheticEvent, newValue: string) => {
         console.log(newValue);
@@ -221,13 +134,20 @@ function WorkflowDetail() {
         }
     }, [workflowDetailInfo, isInitialized, checkProblems]);
 
-    const handleReleaseWorkflow = useCallback(async () => {
+    const handleReleaseWorkflow = async () => {
+        if (publishing) return;
+        setPublishing(true);
+        try {
+        if (!(await draft.save())) {
+            showMessage(t('workflow.draft.saveBeforePublish'), 'warning');
+            return;
+        }
         if (workflowId === NEW_WORKFLOW_ID) {
             const response = await addWorkflow({ ...workflowDetailInfo, basicInfo: { ...workflowDetailInfo.basicInfo, version: versionName } })
             if (response.code === 0) {
                 showMessage(t('common.releaseWorkflowSuccess'), 'success');
                 setShowVersionDialog(false);
-                handleConfirmClear();
+                await draft.archive();
                 const newWorkflowId = response.data.workflowId;
                 navigate(`/workflow/${newWorkflowId}?version_name=${versionName}`)
             } else {
@@ -239,14 +159,19 @@ function WorkflowDetail() {
             if (response.code === 0) {
                 showMessage(t('workflow.releaseWorkflowSuccess'), 'success');
                 setShowVersionDialog(false);
-                handleConfirmClear();
+                await draft.archive();
                 navigate(`/workflow/${workflowId}?version_name=${versionName}`)
             } else {
                 showMessage(t('common.releaseWorkflowFailed'), 'error');
             }
         }
 
-    }, [showMessage, t, workflowDetailInfo, versionName, handleConfirmClear, navigate, workflowId]);
+        } catch {
+            showMessage(t('workflow.releaseWorkflowFailed'), 'error');
+        } finally {
+            setPublishing(false);
+        }
+    };
 
     const handleCheckCompatibility = useCallback(async () => {
         setIsCheckingCompatibility(true);
@@ -313,16 +238,17 @@ function WorkflowDetail() {
                 borderColor: 'divider',
                 display: 'flex',
                 alignItems: 'center',
-                height: '64px',
-                padding: '0 16px',
+                minHeight: '64px',
+                flexWrap: 'wrap',
+                gap: 1,
+                padding: '8px 16px',
                 position: 'relative'
             }}>
                 <ArrowBackIosNewOutlinedIcon style={{ marginRight: '16px' }} onClick={() => navigate(`/workflow`)} />
                 {workflowDetailInfo?.basicInfo?.name || t('workflow.unnamed')}
                 <Box sx={{
-                    position: 'absolute',
-                    left: '50%',
-                    transform: 'translateX(-50%)'
+                    flex: 1,
+                    minWidth: 340
                 }}>
                     <Tabs
                         value={activeTab}
@@ -353,9 +279,8 @@ function WorkflowDetail() {
                         <Box
                             style={{ color: 'red', cursor: 'pointer' }}
                             sx={{
-                                position: 'absolute',
-                                left: '85%',
-                                transform: 'translateX(-50%)',
+                                maxWidth: 180,
+                                fontSize: 12,
                                 '&:hover': {
                                     textDecoration: 'underline'
                                 }
@@ -366,41 +291,51 @@ function WorkflowDetail() {
                     </Tooltip>
                 )}
 
+                <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ maxWidth: 180 }}>
+                        {t('workflow.draft.' + draft.status)} {draft.status === 'saved' && draft.savedAt ? new Date(draft.savedAt).toLocaleTimeString() : ''}
+                    </Typography>
+                    <Button variant="outlined" disabled={!draft.hydrated || draft.status === 'saving' || publishing} onClick={() => void handleSaveDraft()}>{t('workflow.draft.save')}</Button>
+                    {draft.status === 'conflict' && <Button onClick={() => void handleSaveDraft(true)}>{t('workflow.draft.saveCopy')}</Button>}
+                    <DraftLibrary context={draft.context} onExport={draft.exportBackup} onLocal={backup => draft.recover({ ...backup, archived: true })}
+                        onOpen={(item, revision) => {
+                            draft.backup();
+                            const query = new URLSearchParams({ draft_id: item.id });
+                            if (item.sourceVersion) query.set('version_name', item.sourceVersion);
+                            if (revision) query.set('draft_revision', String(revision));
+                            navigate(`/workflow/${item.sourceWorkflowId || NEW_WORKFLOW_ID}?${query}`);
+                        }} />
+                </Box>
                 <Button
                     variant="contained"
                     color="primary"
-                    disabled={problems.length > 0}
-                    sx={{ marginLeft: 'auto' }}
+                    disabled={!draft.hydrated || problems.length > 0 || publishing}
+                    sx={{ marginLeft: 1 }}
                     onClick={handleReleaseClick}
                 >
                     {t('workflow.release')}
                 </Button>
             </Box>
-            <Box>
-                {activeTab === 'basicInfo' && basicComponent}
-                {activeTab === 'formDesign' && formComponent}
-                {activeTab === 'processDesign' && processComponent}
-                {activeTab === 'advancedSetting' && advancedComponent}
+            {(draft.storageError || ['offline', 'conflict', 'archiveFailed'].includes(draft.status)) &&
+                <Alert severity="warning" action={<Button onClick={draft.exportBackup}>{t('workflow.draft.export')}</Button>}>
+                    {t(draft.storageError ? 'workflow.draft.storageError' : 'workflow.draft.' + draft.status)}
+                </Alert>}
+            <Box key={draft.generation} sx={{ pointerEvents: publishing ? 'none' : 'auto' }} component="fieldset" disabled={publishing} style={{ border: 0, padding: 0, margin: 0 }}>
+                {!draft.hydrated && <Alert severity="info">{t('workflow.draft.loading')}</Alert>}
+                {draft.hydrated && activeTab === 'basicInfo' && basicComponent}
+                {draft.hydrated && activeTab === 'formDesign' && formComponent}
+                {draft.hydrated && activeTab === 'processDesign' && processComponent}
+                {draft.hydrated && activeTab === 'advancedSetting' && advancedComponent}
             </Box>
 
-            {/* 确认对话框 */}
-            <Dialog
-                open={showConfirmDialog}
-                onClose={() => setShowConfirmDialog(false)}
-            >
+            <Dialog open={!!draft.recovery} fullWidth maxWidth="sm">
                 <DialogTitle>{t('workflow.draftFound')}</DialogTitle>
-                <DialogContent>
-                    <DialogContentText>
-                        {t('workflow.loadDraftDescription')}
-                    </DialogContentText>
+                <DialogContent><DialogContentText>{t('workflow.draft.recoveryPrompt')}</DialogContentText>
+                    <Typography sx={{ mt: 1 }}>{draft.recovery && new Date(draft.recovery.timestamp).toLocaleString()}</Typography>
                 </DialogContent>
                 <DialogActions>
-                    <Button onClick={handleConfirmClear} color="primary">
-                        {t('workflow.clearDraft')}
-                    </Button>
-                    <Button onClick={handleConfirmLoad} color="primary" variant="contained">
-                        {t('workflow.loadDraft')}
-                    </Button>
+                    <Button onClick={() => draft.recover(null)}>{t('workflow.draft.startFresh')}</Button>
+                    <Button variant="contained" onClick={() => draft.recover(draft.recovery)}>{t('workflow.loadDraft')}</Button>
                 </DialogActions>
             </Dialog>
             <Dialog
@@ -450,7 +385,7 @@ function WorkflowDetail() {
                     <Button onClick={(e) => setShowVersionDialog(false)} color="primary">
                         {t('common.cancel')}
                     </Button>
-                    <Button onClick={handleReleaseWorkflow} color="primary" variant="contained" disabled={!versionName}>
+                    <Button onClick={handleReleaseWorkflow} color="primary" variant="contained" disabled={!versionName || publishing}>
                         {t('common.confirm')}
                     </Button>
                 </DialogActions>
@@ -459,4 +394,8 @@ function WorkflowDetail() {
     )
 }
 
-export default WorkflowDetail;
+export default function WorkflowDetail() {
+    const { workflowId } = useParams();
+    const [params] = useSearchParams();
+    return <WorkflowDetailEditor key={`${workflowId}:${params.get('version_name') || ''}:${params.get('draft_id') || ''}:${params.get('draft_revision') || ''}`} />;
+}

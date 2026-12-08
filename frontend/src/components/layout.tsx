@@ -1,6 +1,10 @@
 import AccountCircle from '@mui/icons-material/AccountCircle';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import MenuOpenIcon from '@mui/icons-material/MenuOpen';
+import MenuIcon from '@mui/icons-material/Menu';
+import Tooltip from '@mui/material/Tooltip';
+import { SidebarContext, useSidebarControl } from './SidebarState';
 import {
   Alert,
   AppBar,
@@ -35,7 +39,7 @@ import {
 import React, { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import useSnackbar from '../hooks/useSnackbar';
 import {
   changePassword,
@@ -50,7 +54,8 @@ import { removeCookie } from '../utils/cookie';
 import MenuList from './MenuList';
 
 
-const drawerWidth = 240;
+const expandedDrawerWidth = 240;
+const collapsedDrawerWidth = 72;
 const DOCUMENT_URL = 'https://loonflow.readthedocs.io/';
 const GITHUB_URL = 'https://github.com/blackholll/loonflow';
 const FEEDBACK_MAILS = 'blackholll@163.com, blackholll.cn@gmail.com';
@@ -64,6 +69,10 @@ const Layout = ({ children }: LayoutProps) => {
   const { t, i18n } = useTranslation();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const sidebar = useSidebarControl(pathname);
+  const drawerWidth = sidebar.expanded ? expandedDrawerWidth : collapsedDrawerWidth;
+  const workflowEditor = pathname.startsWith('/workflow/');
   const [userMenuAnchorEl, setUserMenuAnchorEl] = React.useState<null | HTMLElement>(null);
   const [infoMenuAnchorEl, setInfoMenuAnchorEl] = React.useState<null | HTMLElement>(null);
   const [openAboutDialog, setOpenAboutDialog] = React.useState(false);
@@ -333,10 +342,18 @@ const Layout = ({ children }: LayoutProps) => {
   }, [i18n]);
 
   return (
-    <Box sx={{ display: 'flex' }}>
+    <SidebarContext.Provider value={sidebar.beginFocus}>
+    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
       <CssBaseline />
       <AppBar position="fixed" sx={{ zIndex: (theme) => theme.zIndex.drawer + 1, backgroundColor: 'white', boxShadow: 'none', borderBottom: (theme) => `1px solid ${theme.palette.divider}` }}>
         <Toolbar sx={{ justifyContent: 'space-between' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+            <Tooltip title={t(sidebar.expanded ? 'layout.collapseSidebar' : 'layout.expandSidebar')}>
+              <IconButton onClick={sidebar.toggle} aria-label={t(sidebar.expanded ? 'layout.collapseSidebar' : 'layout.expandSidebar')}
+                aria-expanded={sidebar.expanded} aria-controls="main-navigation" sx={{ mr: 1, color: 'text.secondary' }}>
+                {sidebar.expanded ? <MenuOpenIcon /> : <MenuIcon />}
+              </IconButton>
+            </Tooltip>
           {tenant?.tenantInfo?.logoPath ? (
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
               <img src={tenant.tenantInfo.logoPath} alt="Logo" style={{ height: '40px', marginRight: '10px' }} />
@@ -346,6 +363,7 @@ const Layout = ({ children }: LayoutProps) => {
               Loonflow
             </Typography>
           )}
+          </Box>
           <div>
             <IconButton
               size="large"
@@ -642,27 +660,34 @@ const Layout = ({ children }: LayoutProps) => {
         sx={{
           width: drawerWidth,
           flexShrink: 0,
+          transition: (theme) => theme.transitions.create('width', { duration: 180 }),
           '& .MuiDrawer-paper': {
             width: drawerWidth,
             boxSizing: 'border-box',
+            overflowX: 'hidden',
+            transition: (theme) => theme.transitions.create('width', { duration: 180 }),
           },
         }}
       >
         <Toolbar />
-        <MenuList />
+        <Box component="nav" id="main-navigation" aria-label={t('layout.navigation')}>
+          <MenuList collapsed={!sidebar.expanded} />
+        </Box>
       </Drawer>
       <Box
         component="main"
         sx={{
           flexGrow: 1,
+          minWidth: 0,
           bgcolor: 'background.default',
-          p: 3,
+          p: workflowEditor ? 0 : 3,
         }}
       >
         <Toolbar />
         {children}
       </Box>
     </Box>
+    </SidebarContext.Provider>
   );
 };
 

@@ -305,6 +305,8 @@
     "defaultBranch": "Default Branch",
     "defaultBranchPlaceholder": "Edge ID of the default branch",
     "fieldPermission": "Field Permission",
+    "sameAsFirst": "Same as first",
+    "sameAsFirstHint": "Apply the first field permission to all fields; external data supports read-only or hidden only",
     "fieldPermissionOptions": {
       "readonly": "Read-only",
       "optional": "Optional",
@@ -382,5 +384,55 @@
     "updateVersionSuccess": "update version success"
   },
   "updateVersionSuccess": "update version success",
-  "createTicket": "New Ticket"
+  "createTicket": "New Ticket",
+  "draft": {
+    "save": "Save draft",
+    "library": "My drafts",
+    "saved": "Saved to database",
+    "idle": "No unsaved changes",
+    "loading": "Loading drafts…",
+    "recovery": "Choose a draft to recover",
+    "local": "Backed up locally, awaiting sync",
+    "saving": "Saving…",
+    "offline": "Database sync pending; automatic retry enabled. You can export a backup.",
+    "conflict": "A newer revision exists in another window. Your local copy is preserved; save a copy or reload from My drafts.",
+    "archiveFailed": "Workflow published, but draft archival failed. The draft remains available.",
+    "storageError": "Browser backup failed. Save to database or export immediately.",
+    "saveFailed": "Draft save failed. Check the status or export a backup.",
+    "saveBeforePublish": "Save the draft to the database before publishing.",
+    "export": "Export backup",
+    "saveCopy": "Save a copy",
+    "history": "History",
+    "includeArchived": "Include archived drafts",
+    "listFailed": "Database drafts unavailable. Local backups can still be recovered.",
+    "newWorkflow": "New workflow",
+    "archived": "Archived",
+    "restoreCopy": "Restore as copy",
+    "noDrafts": "No database drafts",
+    "previous": "Previous",
+    "next": "Next",
+    "localBackups": "Local recovery copies for this workflow",
+    "back": "Back to drafts",
+    "restoreHistory": "Restore snapshot",
+    "recoveryPrompt": "An unpublished draft was found. Restore it to continue. Starting from the original content does not delete existing drafts or local backups.",
+    "startFresh": "Start from original",
+    "continue": "Continue editing",
+    "import": "Import backup",
+    "invalidImport": "Invalid backup or larger than 2 MB. The current design was not modified."
+  },
+  "catalog": {
+    "status": "Status",
+    "all": "All",
+    "published": "Published",
+    "draft": "Draft",
+    "basedOn": "Based on {{version}}",
+    "unpublished": "Not published",
+    "updatedAt": "Last updated"
+  },
+  "versionStatus": {
+    "default": "Default",
+    "candidate": "Candidate",
+    "archived": "Archived"
+  },
+  "versionRowsPerPage": "Rows per page"
 }

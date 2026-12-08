@@ -2,7 +2,11 @@ from django.urls import path
 
 from apps.workflow.views import WorkflowView, WorkflowInitNodeView, WorkflowVersionsView, WorkflowDetailView, WorkflowTicketCreationFormView, WorkflowTicketCreationActionsView, WorkflowProcessSingleSchemaView, WorkflowVersionDetailView
 
+from apps.workflow.draft_views import WorkflowDraftsView, WorkflowDraftDetailView
+
 urlpatterns = [
+    path('/drafts', WorkflowDraftsView.as_view()),
+    path('/drafts/<uuid:draft_id>', WorkflowDraftDetailView.as_view()),
     path('', WorkflowView.as_view()),
     path('/<str:workflow_id>', WorkflowDetailView.as_view()),
     path('/<str:workflow_id>/init_node', WorkflowInitNodeView.as_view()),

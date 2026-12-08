@@ -40,5 +40,8 @@
   "feedback": "反馈",
   "currentVersion": "当前版本",
   "githubRepository": "GitHub 仓库",
-  "feedbackEmail": "反馈邮箱"
+  "feedbackEmail": "反馈邮箱",
+  "collapseSidebar": "收起侧边栏",
+  "expandSidebar": "展开侧边栏",
+  "navigation": "主导航"
 }
