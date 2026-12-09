@@ -146,7 +146,10 @@ function WorkflowProcess({
     selectedNodeIds = [],
     onProcessSchemaChange
 }: WorkflowProcessProps) {
-    const initialNodes: Node[] = processSchema.nodeInfoList.map(convertWorkflowNodeToReactFlowNode);
+    const initialNodes: Node[] = processSchema.nodeInfoList.map(node => {
+        const converted = convertWorkflowNodeToReactFlowNode(node);
+        return { ...converted, data: { ...converted.data, readOnly: simpleViewMode } };
+    });
     const initialEdges: Edge[] = processSchema.edgeInfoList.map(convertWorkflowEdgeToReactFlowEdge);
     const [currentFormSchema, setCurrentFormSchema] = useState<IFormSchema>(formSchema);
 
@@ -389,6 +392,10 @@ function WorkflowProcess({
         if (!simpleViewMode) return;
         const pos = updateTooltipPosition(event);
         const props: any = (node.data as any)?.properties || {};
+        if (Array.isArray(props.overviewLines)) {
+            setHoverTooltip({ visible: true, x: pos.x, y: pos.y, title: props.name || t('workflow.node'), lines: props.overviewLines });
+            return;
+        }
         // get assignee info
         const assignee = props.assignee
         const assigneeType = props.assigneeType
@@ -472,7 +479,7 @@ function WorkflowProcess({
             title: props.name || props.label || t('workflow.edge'),
             lines: [
                 `${t('common.type')}: ${props.type || 'other'}`,
-                `edgeId: ${edge.id}`,
+                ...(Array.isArray(props.overviewLines) ? props.overviewLines : []),
                 ...(props.condition ? [`${t('common.condition')}: ${props.condition}`] : [])
             ]
         });
@@ -748,6 +755,10 @@ function WorkflowProcess({
                             onEdgeMouseEnter={onEdgeMouseEnter}
                             onEdgeMouseMove={onEdgeMouseMove}
                             onEdgeMouseLeave={onEdgeMouseLeave}
+                            nodesDraggable={!simpleViewMode}
+                            nodesConnectable={!simpleViewMode}
+                            edgesReconnectable={!simpleViewMode}
+                            deleteKeyCode={simpleViewMode ? null : 'Backspace'}
                             nodeTypes={nodeTypes}
                             edgeTypes={edgeTypes}
                             connectionMode={ConnectionMode.Loose}

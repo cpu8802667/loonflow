@@ -5,7 +5,7 @@ interface INotificationNew {
   name: string,
   description: string,
   type: string,
-  extra: string
+  extra: Record<string, any>
 }
 
 export const getNotificationList = async (searchValue: string, page: number, perPage: number) => {
@@ -36,3 +36,6 @@ export const updateNotification = async (notification_id: string, params: INotif
   const response = await apiClient.patch(`/api/v1.0/manage/notifications/${notification_id}`, params);
   return response.data;
 }
+export const testNotification = async (id: string, params: Record<string, any>) => {
+  return (await apiClient.post(`/api/v1.0/manage/notifications/${id}/test`, params)).data;
+};

@@ -210,6 +210,7 @@ class AccountUserService(BaseService):
             {
                 'exp': int(time.time()) + 24 * 60 * 60 *30, # todo: change to 1 day
                 'iat': int(time.time()),
+                'auth_version': (user_obj.label or {}).get('auth_version', ''),
                 'data': user_info}, jwt_salt, algorithm='HS256')
         return True, jwt_info
 

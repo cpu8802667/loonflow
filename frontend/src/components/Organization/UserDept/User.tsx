@@ -1,3 +1,4 @@
+import RegistrationPolicy from './RegistrationPolicy';
 import { IUser } from '@/types/user';
 import { Add as AddIcon, Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
 import LockResetIcon from '@mui/icons-material/LockReset';
@@ -289,6 +290,7 @@ function User() {
             <div style={{ flex: 1, paddingLeft: '20px' }}>
                 <Card>
                     <CardHeader title={t('common.users')} />
+                    <RegistrationPolicy />
                     <Grid container spacing={2} sx={{ mb: 2, paddingLeft: 2, paddingRight: 2, alignItems: 'center' }}>
                         <Grid size={{ xs: 4, sm: 6, md: 3 }}>
                             <TextField size="small" fullWidth label={t('common.searchWithKeyword')} onChange={handleChangeKeyword} />

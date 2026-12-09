@@ -54,7 +54,7 @@ const CustomNode = ({ data, selected }: NodeProps) => {
     const bgColor = (isCurrent || isSelectedOnly) ? '#e3f2fd' : '#f5f5f5';
 
     const handleNodeClick = (event: React.MouseEvent) => {
-        if (event.detail === 2) { // 双击编辑
+        if (event.detail === 2 && !data.readOnly) { // 双击编辑
             setIsEditing(true);
         }
     };

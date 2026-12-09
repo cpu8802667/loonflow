@@ -1,3 +1,4 @@
+import FlowOverview from './FlowOverview';
 import { ISimpleWorkflowEntity } from '@/types/workflow';
 import { Button, CardContent, CardHeader, CircularProgress, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
 import Autocomplete from '@mui/material/Autocomplete';
@@ -27,6 +28,7 @@ interface IOption {
 
 function TicketList({ category, refreshToken }: { category: string; refreshToken?: number | string | boolean }) {
   const { t } = useTranslation();
+  const [flowTicketId, setFlowTicketId] = useState('');
   const [workflowList, setWorkflowList] = useState<ISimpleWorkflowEntity[]>([]);
   const [workflowValue, setWorkflowValue] = useState<ISimpleWorkflowEntity | null>(null);
   const [ticketList, setTicketList] = useState<ITicketListResEntity[]>([]);
@@ -300,6 +302,7 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
                       <MuiLink component={Link} to={`/ticket/${ticket.id}`} underline="none" color="primary">
                         {t('common.detail')}
                       </MuiLink>
+                      <Button size="small" sx={{ ml: 1 }} onClick={() => setFlowTicketId(String(ticket.id))}>查看流程</Button>
                     </TableCell>
                   </TableRow>
                 )) : null}
@@ -318,6 +321,7 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
         </CardContent>
 
       </Card>
+      {flowTicketId && <FlowOverview ticketId={flowTicketId} onClose={() => setFlowTicketId('')} />}
     </React.Fragment >
   );
 }

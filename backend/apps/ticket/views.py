@@ -656,3 +656,19 @@ class TicketFlowStepsView(BaseView):
         except Exception:
             logger.error(traceback.format_exc())
             return api_response(-1, 'Internal Server Error', {})
+
+
+class TicketFlowOverviewView(BaseView):
+    def get(self, request, *args, **kwargs):
+        from service.ticket.ticket_flow_overview_service import get_ticket_flow_overview
+        tenant_id, ticket_id = request.META.get('HTTP_TENANTID'), kwargs['ticket_id']
+        try:
+            account_base_service_ins.app_ticket_permission_check(tenant_id, request.META.get('HTTP_APPNAME'), ticket_id)
+            if not ticket_base_service_ins.ticket_view_permission_check(tenant_id, ticket_id, request.META.get('HTTP_USERID')):
+                return api_response(-1, 'user has no view permission', {})
+            return api_response(0, '', get_ticket_flow_overview(tenant_id, ticket_id))
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), {})
+        except Exception:
+            logger.error(traceback.format_exc())
+            return api_response(-1, 'Internal Server Error', {})

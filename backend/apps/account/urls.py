@@ -1,3 +1,4 @@
+from apps.account.self_service_views import PublicAccountView, RegistrationPolicyView
 from django.urls import path
 from apps.account.views import UserView, UserDetailView, RoleView, DeptView, UserRoleView, RoleUserView, \
     UserResetPasswordView, RoleDetailView, \
@@ -7,6 +8,9 @@ from apps.account.views import UserView, UserDetailView, RoleView, DeptView, Use
     PersonalAccessTokenListView, PersonalAccessTokenDetailView
  
 urlpatterns = [
+    path('/public/options', PublicAccountView.as_view()),
+    path('/public/<str:operation>', PublicAccountView.as_view()),
+    path('/registration_policy', RegistrationPolicyView.as_view()),
     path('/users', UserView.as_view()),
     path('/personal_access_tokens', PersonalAccessTokenListView.as_view()),
     path('/personal_access_tokens/<str:token_id>', PersonalAccessTokenDetailView.as_view()),

@@ -433,7 +433,7 @@ class TicketBaseService(BaseService):
         from tasks import flow_notification_task
         for next_ticket_node_result0 in next_ticket_node_result_list:
             if not next_ticket_node_result0.get('keep_previous', False):
-                transaction.on_commit(lambda: flow_notification_task.apply_async(args=[tenant_id, ticket_id, next_ticket_node_result0.get("id")], queue='loonflow'))
+                transaction.on_commit(lambda node_id=next_ticket_node_result0.get("id"): flow_notification_task.apply_async(args=[str(tenant_id), str(ticket_id), str(node_id)], queue='loonflow'))
 
         # flow hook
         for next_ticket_node_result in next_ticket_node_result_list:
@@ -1657,7 +1657,7 @@ class TicketBaseService(BaseService):
         from tasks import flow_notification_task
         for next_ticket_node_result0 in next_ticket_node_result_list:
             if not next_ticket_node_result0.get('keep_previous', False):
-                transaction.on_commit(lambda: flow_notification_task.apply_async(args=[tenant_id, ticket_id, next_ticket_node_result0.get("id")], queue='loonflow'))
+                transaction.on_commit(lambda node_id=next_ticket_node_result0.get("id"): flow_notification_task.apply_async(args=[str(tenant_id), str(ticket_id), str(node_id)], queue='loonflow'))
 
         # flow hook
         for next_ticket_node_result in next_ticket_node_result_list:

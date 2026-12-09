@@ -25,5 +25,13 @@
   "initializeWecomLoginPanelFailed": "初始化企业微信登录面板失败",
   "loadingScanLogin": "正在扫码登录",
   "pleaseUseWecomScanLogin": "请使用企业微信扫码登录",
-  "microsoftLogin": "微软账号登录"
+  "microsoftLogin": "微软账号登录",
+  "systemName": "工单管理系统",
+  "heroLineOne": "以数据之智",
+  "heroLineTwo": "赴山海之远",
+  "heroSubtitle": "数据赋能 · 协同共进 · 智启未来",
+  "welcomeTitle": "欢迎登录",
+  "loginSubtitle": "统一入口，高效处理服务请求",
+  "accountHelp": "账号开通或密码问题，请联系系统管理员",
+  "orUseTheFollowingMethodsToLogin": "其他登录方式"
 }

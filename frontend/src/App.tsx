@@ -1,3 +1,4 @@
+import MailSettingsPage from './components/Setting/Mail';
 import { ReactNode, useEffect } from 'react';
 import { useDispatch } from 'react-redux';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
@@ -157,6 +158,7 @@ const App = () => {
         path={'/setting/notification'}
         element={<PrivateRoute element={<Layout children={<NotificationList />} />} />}
       />
+      <Route key={'mail'} path={'/setting/mail'} element={<PrivateRoute element={<Layout children={<MailSettingsPage />} />} />} />
       <Route key={'authentication'}
         path={'/setting/authentication'}
         element={<PrivateRoute element={<Layout children={<AuthenticationList />} />} />}

@@ -12,6 +12,7 @@ const apiClient = axios.create({
 
 // URLs that don't require authentication
 const PUBLIC_URLS = [
+  '/api/v1.0/accounts/public/',
   '/api/v1.0/login',
   '/api/v1.0/manage/auth/login',
   '/api/v1.0/manage/auth/wecom/auth',

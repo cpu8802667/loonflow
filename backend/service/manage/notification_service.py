@@ -1,3 +1,4 @@
+from service.manage.enterprise_notification import validate_config, public_extra
 from django.core.paginator import Paginator, PageNotAnInteger, EmptyPage
 from django.db.models import Q
 
@@ -31,6 +32,7 @@ class NotificationService(BaseService):
         notification_result_format_list = []
         for notification_result_object in notification_result_object_list:
             result = notification_result_object.get_dict()
+            result['extra'] = public_extra(result['type'], result['extra'])
             if simple:
                 need_delete_field_list = ["created_at", "updated_at", "type", "extra", "creator_info"]
                 for need_delete_field in need_delete_field_list:
@@ -51,13 +53,9 @@ class NotificationService(BaseService):
         :param extra:
         :return:
         """
-        encrypt_field = {
-            "hook": "hook_token",
-            "dingtalk": "dt_app_secret",
-            "wecom": "wc_corp_secret",
-            "feishu": "fs_app_secret"
-        }
-        extra[encrypt_field[type]] = encrypt_service_ins.encrypt(extra[encrypt_field[type]])
+        if not name.strip() or len(name) > 50 or len(description) > 200:
+            raise CustomCommonException('名称必填且最多50字，描述最多200字')
+        extra = validate_config(type, extra)
         notice_obj = Notification(tenant_id=tenant_id, name=name, description=description, type=type, extra=extra, creator_id=operator_id)
         notice_obj.save()
         return str(notice_obj.id)
@@ -72,19 +70,11 @@ class NotificationService(BaseService):
         try:
             notification_obj = Notification.objects.get(id=notification_id, tenant_id=tenant_id)
         except Notification.DoesNotExist as e:
-            return CustomCommonException("notification is not exist or has been deleted")
+            raise CustomCommonException("notification is not exist or has been deleted")
         except Exception:
             raise
         result = notification_obj.get_dict()
-        # todo: decrypt
-        if result.get("type") == "hook":
-            result["extra"]["hook_token"] = encrypt_service_ins.decrypt(result["extra"]["hook_token"])
-        elif result.get("type") == "dingtalk":
-            result["extra"]["dt_app_secret"] = encrypt_service_ins.decrypt(result["extra"]["dt_app_secret"])
-        elif result.get("type") == "wecom":
-            result["extra"]["wc_corp_secret"] = encrypt_service_ins.decrypt(result["extra"]["wc_corp_secret"])
-        elif result.get("type") == "feishu":
-            result["extra"]["fs_app_secret"] = encrypt_service_ins.decrypt(result["extra"]["fs_app_secret"])
+        result['extra'] = public_extra(result['type'], result['extra'])
         return result
 
     @classmethod
@@ -100,17 +90,13 @@ class NotificationService(BaseService):
         :param extra:
         :return:
         """
-        encrypt_field = {
-            "hook": "hook_token",
-            "dingtalk": "dt_app_secret",
-            "wecom": "wc_corp_secret",
-            "feishu": "fs_app_secret"
-        }
-        extra[encrypt_field[type]] = encrypt_service_ins.encrypt(extra[encrypt_field[type]])
-
         notice_queryset = Notification.objects.filter(id=notification_id, tenant_id=tenant_id)
         if not notice_queryset:
             raise CustomCommonException("notice is not exist or has been deleted")
+        if not name.strip() or len(name) > 50 or len(description) > 200:
+            raise CustomCommonException('名称必填且最多50字，描述最多200字')
+        old = notice_queryset.first()
+        extra = validate_config(type, extra, old.extra if old.type == type else None)
         notice_queryset.update(name=name, description=description, type=type, extra=extra)
         return True
 
@@ -141,6 +127,6 @@ class NotificationService(BaseService):
         """
         print('notification_id_list:', notification_id_list)
         
-        return Notification.objects.get(id__in=notification_id_list, tenant_id=tenant_id)
+        return Notification.objects.filter(id__in=notification_id_list, tenant_id=tenant_id)
 
 notification_service_ins = NotificationService()

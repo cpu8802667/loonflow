@@ -1,318 +1,72 @@
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControl, FormControlLabel, FormHelperText, FormLabel, Radio, RadioGroup, TextField } from '@mui/material';
-import React, { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import * as Yup from 'yup';
+import { useEffect, useState } from 'react';
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Switch, TextField } from '@mui/material';
 import useSnackbar from '../../../hooks/useSnackbar';
 import { addNotification, getNotificationDetail, updateNotification } from '../../../services/notification';
 
-
-const validationSchema = Yup.object({
-  name: Yup.string().required('Name is required'),
-  description: Yup.string().required('Description is required'),
-  type: Yup.string().required('Type is required'),
-  hookUrl: Yup.string().test('is-hook-url-required', 'Hook URL is required', function (value) {
-    const { type } = this.parent;
-    if (type === 'hook') {
-      console.log('1111111111');
-      return Yup.string().url('Invalid URL').required('Hook URL is required').isValidSync(value);
-    }
-    return true;
-  }),
-  hookToken: Yup.string().test('is-hook-token-required', 'Hook Token is required', function (value) {
-    const { type } = this.parent;
-    if (type === 'hook') {
-      console.log('2222222');
-      return Yup.string().required('Hook Token is required').isValidSync(value);
-    }
-    return true;
-  })
-});
-
-
-interface NotificationDetailProps {
-  open: boolean
-  onClose: () => void
-  notificationId?: string
-}
-
-const NotificationDialog = ({ open, onClose, notificationId }: NotificationDetailProps) => {
-  const { t } = useTranslation();
-  const [errors, setErrors] = useState<{ [key: string]: string }>({});
-  const initialFormData = {
-    name: '',
-    description: '',
-    type: '',
-    dtAppKey: '',
-    dtAppSecret: '',
-    wcCorpId: '',
-    wcCorpSecret: '',
-    fsAppId: '',
-    fsAppSecret: '',
-    hookUrl: '',
-    hookToken: ''
-  };
-  const [formData, setFormData] = useState(initialFormData);
+const platformFields: Record<string, Array<[string, string, boolean?]>> = {
+  hook: [['hookUrl', 'URL'], ['hookToken', 'Token', true]],
+  wecom: [['wcCorpId', '企业ID（CorpId）'], ['wcAgentId', '应用AgentId'], ['wcCorpSecret', '应用Secret', true]],
+  feishu: [['fsAppId', '应用App ID'], ['fsAppSecret', '应用App Secret', true]],
+  dingtalk: [['dtAppKey', '应用AppKey'], ['dtAgentId', '应用AgentId'], ['dtAppSecret', '应用AppSecret', true]],
+};
+export default function NotificationDialog({ open, onClose, notificationId }: { open: boolean; onClose: () => void; notificationId?: string }) {
+  const [form, setForm] = useState({ name: '', description: '', type: 'hook' });
+  const [extra, setExtra] = useState<Record<string, any>>({ enabled: false, fsReceiveIdType: 'email' });
   const [loading, setLoading] = useState(false);
-
+  const [error, setError] = useState('');
   const { showMessage } = useSnackbar();
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-    setFormData({ ...formData, [name]: value });
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setForm({ name: '', description: '', type: 'hook' }); setExtra({ enabled: false, fsReceiveIdType: 'email' }); setError('');
+    if (notificationId) { setLoading(true); getNotificationDetail(notificationId).then(res => {
+      if (cancelled) return;
+      if (res.code !== 0) { setError(res.msg || '通知配置加载失败'); return; }
+      const value = res.data.notificationInfo;
+      setForm({ name: value.name, description: value.description || '', type: value.type });
+      setExtra({ enabled: false, fsReceiveIdType: 'email', ...value.extra });
+    }).catch(() => { if (!cancelled) setError('通知配置加载失败'); }).finally(() => { if (!cancelled) setLoading(false); }); }
+    return () => { cancelled = true; };
+  }, [open, notificationId]);
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault(); if (loading) return;
+    setLoading(true); setError('');
+    try {
+      const activeKeys = (platformFields[form.type] || []).map(([key]) => key);
+      const config: Record<string, any> = Object.fromEntries(activeKeys.map(key => [key, extra[key] || '']));
+      if (form.type !== 'hook') Object.assign(config, { enabled: !!extra.enabled, recipientMapping: extra.recipientMapping || '' });
+      if (form.type === 'feishu') config.fsReceiveIdType = extra.fsReceiveIdType;
+      const request = { ...form, name: form.name.trim(), extra: config };
+      const res = notificationId ? await updateNotification(notificationId, request) : await addNotification(request);
+      if (res.code !== 0) { setError(res.msg || '保存失败'); return; }
+      showMessage('通知配置已保存', 'success'); onClose();
+    } catch { setError('保存失败，请检查配置后重试'); }
+    finally { setLoading(false); }
   };
-
-
-
-  const getNotificationDetailR = useCallback(async () => {
-    if (notificationId) {
-      try {
-        const result = await getNotificationDetail(notificationId);
-        if (result.code === -1) {
-          showMessage(`fail to get notification detail: ${result.message}`, 'error');
-        } else {
-          const notificationType = result.data.notificationInfo.type;
-          const notificationDetail: any = {
-            name: result.data.notificationInfo.name,
-            description: result.data.notificationInfo.description,
-            type: notificationType,
-          }
-          if (notificationType === 'hook') {
-            notificationDetail.hookUrl = result.data.notificationInfo.extra.hookUrl;
-            notificationDetail.hookToken = result.data.notificationInfo.extra.hookToken;
-          } else if (notificationType === 'dingtalk') {
-            notificationDetail.dtAppKey = result.data.notificationInfo.extra.dtAppKey;
-            notificationDetail.dtAppSecret = result.data.notificationInfo.extra.dtAppSecret;
-          } else if (notificationType === 'wecom') {
-            notificationDetail.wcCorpId = result.data.notificationInfo.extra.wcCorpId;
-            notificationDetail.wcCorpSecret = result.data.notificationInfo.extra.wcCorpSecret;
-          } else if (notificationType === 'feishu') {
-            notificationDetail.fsAppId = result.data.notificationInfo.extra.fsAppId;
-            notificationDetail.fsAppSecret = result.data.notificationInfo.extra.fsAppSecret
-          }
-          setFormData((prev) => ({ ...prev, ...notificationDetail }));
-        }
-      } catch (error: any) {
-        showMessage(`fail to get notification detail: ${error.message}`, 'error');
-      }
-    }
-  }, [notificationId, showMessage])
-
-  useEffect(() => {
-    getNotificationDetailR();
-  }, [notificationId, getNotificationDetailR]);
-
-  useEffect(() => {
-    const validate = async () => {
-      try {
-        await validationSchema.validate(formData, { abortEarly: false });
-        setErrors({});
-      } catch (err) {
-        if (err instanceof Yup.ValidationError) {
-          const newErrors: { [key: string]: string } = {};
-          err.inner.forEach((error) => {
-            if (error.path) {
-              newErrors[error.path] = error.message;
-            }
-          });
-          setErrors(newErrors);
-        }
-      }
-    };
-    validate();
-  }, [formData]);
-
-  const clearExtra = () => {
-    setFormData(initialFormData);
-  }
-  const handelSubmit = async () => {
-    if (Object.keys(errors).length === 0) {
-      try {
-        setLoading(true);
-        const requestData: any = {}
-        requestData.name = formData.name;
-        formData.description && (requestData.description = formData.description);
-        requestData.type = formData.type;
-        if (formData.type === 'hook') {
-          requestData.extra = {
-            hookUrl: formData.hookUrl,
-            hookToken: formData.hookToken
-          }
-        }
-        if (formData.type === 'dingtalk') {
-          requestData.extra = {
-            dtAppKey: formData.dtAppKey,
-            dtAppSecret: formData.dtAppSecret
-          }
-        }
-        if (formData.type === 'wecom') {
-          requestData.extra = {
-            wcCorpId: formData.wcCorpId,
-            wcCorpSecret: formData.wcCorpSecret
-          }
-        }
-        if (formData.type === 'feishu') {
-          requestData.extra = {
-            fsAppId: formData.fsAppId,
-            fsAppSecret: formData.fsAppSecret
-          }
-        }
-        let result: any = {};
-        if (notificationId) {
-          result = await updateNotification(notificationId, requestData);
-        } else {
-          result = await addNotification(requestData);
-        }
-        if (result.code === -1) {
-          showMessage(result.msg, 'error');
-        } else {
-          showMessage(t('common.addRecordSuccess'), 'success');
-          setFormData(initialFormData);
-          onClose();
-        }
-      } catch (error: any) {
-        showMessage('Internel Server Error', 'error');
-      } finally {
-        setLoading(false);
-      }
-    }
-  }
-
-  return (
-    <Dialog open={open} onClose={onClose}>
-      <DialogTitle>{notificationId ? t('setting.notification.notificationDetial') : t('setting.notification.newNotification')}</DialogTitle>
-      <DialogContent>
-        <TextField
-          label={t('common.name')}
-          name="name"
-          value={formData.name}
-          required
-          fullWidth
-          margin="normal"
-          onChange={handleChange}
-          error={!!errors.name}
-          helperText={errors.name}
-        />
-        <TextField
-          label={t('common.description')}
-          name="description"
-          value={formData.description}
-          fullWidth
-          margin="normal"
-          onChange={handleChange}
-          error={!!errors.description}
-          helperText={errors.description}
-        />
-
-        <FormControl component="fieldset" error={!!errors.radio} required margin="normal">
-          <FormLabel component="legend" sx={{ display: 'flex', alignItems: 'center' }}>
-            <Box display="flex" alignItems="center" justifyContent="center">
-              {t('common.type')}
-            </Box>
-          </FormLabel>
-          <RadioGroup
-            aria-label="option"
-            name="type"
-            value={formData.type}
-            row
-            onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
-              clearExtra();
-              handleChange(event);
-            }}
-          >
-            <FormControlLabel value="hook" control={<Radio />} label={t('common.hook')} />
-            <FormControlLabel value="dingtalk" control={<Radio />} label={t('common.dingtalk')} disabled />
-            <FormControlLabel value="wecom" control={<Radio />} label={t('common.wecom')} disabled />
-            <FormControlLabel value="feishu" control={<Radio />} label={t('common.feishu')} disabled />
-          </RadioGroup>
-          {errors.type && <FormHelperText style={{ "color": "red" }}>{errors.type}</FormHelperText>}
-        </FormControl>
-        {formData.type === 'hook' ?
-          <React.Fragment>
-            <TextField
-              label="URL"
-              name="hookUrl"
-              value={formData.hookUrl}
-              required
-              fullWidth
-              error={!!errors.hookUrl}
-              helperText={errors.hookUrl}
-              margin="normal"
-              onChange={handleChange}
-            /><TextField
-              label="Token"
-              name="hookToken"
-              value={formData.hookToken}
-              required
-              fullWidth
-              margin="normal"
-              onChange={handleChange}
-            /></React.Fragment> : null}
-        {formData.type === 'dingtalk' ?
-          <React.Fragment>
-            <TextField
-              label="app Key"
-              name="appKey"
-              value={formData.dtAppKey}
-              required
-              fullWidth
-              margin="normal"
-              onChange={handleChange}
-            /><TextField
-              label="app secret"
-              name="dtAppSecret"
-              value={formData.dtAppSecret}
-              required
-              fullWidth
-              margin="normal"
-              onChange={handleChange}
-            /></React.Fragment> : null}
-        {formData.type === 'wecom' ?
-          <React.Fragment>
-            <TextField
-              label="corp id"
-              name="wcCorpId"
-              value={formData.wcCorpId}
-              required
-              fullWidth
-              margin="normal"
-              onChange={handleChange}
-            /><TextField
-              label="corp secret"
-              name="wcCorpSecret"
-              value={formData.wcCorpSecret}
-              required
-              fullWidth
-              margin="normal"
-              onChange={handleChange}
-            /></React.Fragment> : null}
-        {formData.type === 'feishu' ?
-          <React.Fragment>
-            <TextField
-              label="app id"
-              name="fsAppId"
-              value={formData.fsAppId}
-              required
-              fullWidth
-              margin="normal"
-              onChange={handleChange}
-            /><TextField
-              label="app secret"
-              name="fsAppSecret"
-              value={formData.fsAppSecret}
-              required
-              fullWidth
-              margin="normal"
-              onChange={handleChange}
-            /></React.Fragment> : null}
-      </DialogContent>
-      <DialogActions>
-        <Button autoFocus onClick={onClose}>
-          {t('common.cancel')}
-        </Button>
-        <Button onClick={() => handelSubmit()} disabled={loading || Object.keys(errors).length > 0}>{t('common.save')}</Button>
-      </DialogActions>
-    </Dialog>
-  )
+  const changeExtra = (key: string, value: string) => setExtra(current => ({ ...current, [key]: value }));
+  return <Dialog open={open} onClose={loading ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="notification-config-title">
+    <form onSubmit={save}><DialogTitle id="notification-config-title">{notificationId ? '编辑通知' : '新建通知'}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+        {error && <Alert severity="error">{error}</Alert>}
+        <TextField required label="名称" value={form.name} inputProps={{ maxLength: 50 }} onChange={event => setForm({ ...form, name: event.target.value })} />
+        <TextField label="描述（可选）" value={form.description} inputProps={{ maxLength: 200 }} onChange={event => setForm({ ...form, description: event.target.value })} />
+        <TextField select required label="类型" value={form.type} onChange={event => { setForm({ ...form, type: event.target.value }); setExtra({ enabled: false, fsReceiveIdType: 'email' }); setError(''); }}>
+          <MenuItem value="hook">钩子</MenuItem><MenuItem value="wecom">企业微信企业应用</MenuItem><MenuItem value="feishu">飞书企业自建应用</MenuItem><MenuItem value="dingtalk">钉钉企业内部应用</MenuItem>
+        </TextField>
+        {(platformFields[form.type] || []).map(([key, label, secret]) => <TextField key={key} required={!secret || !extra.secretConfigured} label={label} type={secret ? 'password' : key === 'hookUrl' ? 'url' : 'text'}
+          autoComplete={secret ? 'new-password' : 'off'} value={extra[key] || ''} onChange={event => changeExtra(key, event.target.value)}
+          helperText={secret && extra.secretConfigured ? '已加密保存，留空保留原Secret' : undefined} />)}
+        {form.type === 'feishu' && <TextField select label="接收人标识类型" value={extra.fsReceiveIdType || 'email'} onChange={event => changeExtra('fsReceiveIdType', event.target.value)}>
+          <MenuItem value="email">邮箱（系统邮箱直接匹配）</MenuItem><MenuItem value="user_id">User ID</MenuItem><MenuItem value="open_id">Open ID（此应用专属）</MenuItem>
+        </TextField>}
+        {form.type !== 'hook' && <>
+          <TextField multiline minRows={3} label="用户映射" value={extra.recipientMapping || ''} onChange={event => changeExtra('recipientMapping', event.target.value)}
+            placeholder="person@example.com=平台用户ID" helperText="每行：系统邮箱=平台用户ID。企业微信和钉钉必需；飞书使用邮箱时可不填。不同平台的ID不可混用。" />
+          <Alert severity="info">应用需已发布、启用消息/机器人能力，接收人须在可见范围。请先保存，再用列表“测试通知”预览接收人和测试内容。</Alert>
+          <FormControlLabel control={<Switch checked={!!extra.enabled} onChange={(_, enabled) => setExtra({ ...extra, enabled })} />} label="启用工单自动通知" />
+          <Alert severity="warning">启用后，使用此渠道的流程会向实际处理人发送工单通知。仅联调时请先保持关闭。</Alert>
+        </>}
+      </DialogContent><DialogActions sx={{ px: 3, pb: 3 }}><Button disabled={loading} onClick={onClose}>取消</Button><Button disabled={loading} variant="contained" type="submit">{loading ? '处理中…' : '保存'}</Button></DialogActions>
+    </form>
+  </Dialog>;
 }
-
-export default NotificationDialog;

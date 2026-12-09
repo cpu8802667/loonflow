@@ -206,3 +206,71 @@ class TicketProgressTests(TestCase):
             draft.save()
             with self.assertRaises(CustomCommonException):
                 ticket_base_service_ins.save_ticket_draft(str(self.tenant), 'loonflow', str(self.user.id), {'ticket_id': draft_id, 'fields': {}})
+
+
+    def test_flow_overview_uses_ticket_version_and_stops_clock_when_finished(self):
+        from service.ticket.ticket_flow_overview_service import get_ticket_flow_overview
+        from apps.workflow.models import BasicInfo, Permission
+        BasicInfo.objects.create(**self.scope, name='My workflow')
+        Permission.objects.create(**self.scope, permission='admin', target_type='user', target=str(self.user.id))
+        TicketNode.objects.create(tenant_id=self.tenant, ticket=self.ticket, node=self.review, all_assignee_result={})
+        self.history(self.start)
+        overview = get_ticket_flow_overview(self.tenant, self.ticket.id)
+        self.assertEqual(overview['workflow_name'], 'My workflow')
+        self.assertEqual(overview['current_node_ids'], [str(self.review.id)])
+        self.assertEqual(overview['progress'], 33)
+        self.assertEqual(overview['administrators'][0]['email'], self.user.email)
+        self.assertTrue(all(set(node['props']) == {'overview_lines'} for node in overview['process_schema']['node_info_list']))
+        self.ticket.act_state = 'finished'
+        self.ticket.save()
+        self.history(self.future)
+        end = FlowHistory.objects.filter(ticket=self.ticket).latest('created_at').created_at
+        Record.objects.filter(id=self.ticket.id).update(updated_at=end + timedelta(days=20))
+        final = get_ticket_flow_overview(self.tenant, self.ticket.id)
+        self.assertEqual(final['progress'], 100)
+        self.assertEqual(final['elapsed_seconds'], max(0, int(end.timestamp() - self.ticket.created_at.timestamp())))
+
+    def test_flow_overview_denies_unrelated_users_before_loading_data(self):
+        from apps.ticket.views import TicketFlowOverviewView
+        request = RequestFactory().get('/')
+        request.META.update(HTTP_TENANTID=str(self.tenant), HTTP_USERID=str(self.user.id))
+        with patch('apps.ticket.views.account_base_service_ins.app_ticket_permission_check'), \
+             patch('apps.ticket.views.ticket_base_service_ins.ticket_view_permission_check', return_value=False), \
+             patch('service.ticket.ticket_flow_overview_service.get_ticket_flow_overview') as load:
+            response = TicketFlowOverviewView.as_view()(request, ticket_id=str(self.ticket.id))
+        self.assertEqual(json.loads(response.content)['code'], -1)
+        load.assert_not_called()
+
+
+    def test_overview_counts_terminal_node_without_outgoing_history(self):
+        from service.ticket.ticket_flow_overview_service import get_ticket_flow_overview
+        end = self.node('End', 'end')
+        self.edge(self.future, end)
+        for node in [self.start, self.review, self.future]:
+            self.history(node)
+        self.ticket.act_state = 'finished'
+        self.ticket.save()
+        TicketNode.objects.create(tenant_id=self.tenant, ticket=self.ticket, node=end, all_assignee_result={})
+        data = get_ticket_flow_overview(self.tenant, self.ticket.id)
+        self.assertEqual(data['completed_nodes'], 4)
+        self.assertEqual(data['total_nodes'], 4)
+        self.assertEqual(data['progress'], 100)
+
+    def test_overview_deduplicates_revisits_but_counts_repeat_processing(self):
+        from service.ticket.ticket_flow_overview_service import get_ticket_flow_overview
+        self.history(self.start)
+        self.history(self.review, action='reject')
+        self.history(self.start)
+        self.history(self.review)
+        self.history(self.review, action='add_comment')
+        TicketNode.objects.create(tenant_id=self.tenant, ticket=self.ticket, node=self.start, all_assignee_result={})
+        data = get_ticket_flow_overview(self.tenant, self.ticket.id)
+        self.assertEqual(data['completed_nodes'], 2)
+        self.assertEqual(data['processing_count'], 4)
+        self.assertEqual(data['repeat_count'], 2)
+        self.assertEqual(data['progress'], 67)
+        node = next(node for node in data['process_schema']['node_info_list'] if node['id'] == str(self.review.id))
+        text = ' '.join(node['props']['overview_lines'])
+        self.assertIn('Local', text)
+        self.assertIn('累计处理：2次', text)
+        self.assertIn('重复处理：1次', text)

@@ -95,6 +95,8 @@ class NotificationView(BaseView):
         extra = request_data_dict.get('extra', '')
         try:
             result = notification_service_ins.add_notification(tenant_id, operator_id, name, description, type, extra)
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), {})
         except Exception as e:
             logger.error(traceback.format_exc())
             return api_response(-1, "Internal Server Error")
@@ -199,3 +201,64 @@ class NotificationDetailView(BaseView):
             logger.error(traceback.format_exc())
             return api_response(-1, "Internal Server Error")
         return api_response(0, "deleted", {})
+
+
+class NotificationTestView(BaseView):
+    @user_permission_check('admin')
+    def post(self, request, notification_id):
+        import hashlib
+        import uuid
+        from django.conf import settings
+        from django.core import signing
+        from django.db import transaction
+        from django.utils import timezone
+        from apps.manage.models import Notification
+        from service.manage.enterprise_notification import AppSender, validate_receiver
+        text = '【Loonflow通知测试】这是一条企业应用通知测试消息，无需处理。'
+        tenant_id = request.META['HTTP_TENANTID']
+        try:
+            data = json.loads(request.body)
+            receiver = str(data.get('receiver', '')).strip()
+            validate_receiver(receiver)
+            channel = Notification.objects.get(id=notification_id, tenant_id=tenant_id)
+            if channel.type == 'hook':
+                return api_response(-1, '此测试入口仅用于企业应用通知', {})
+            digest = hashlib.sha256(json.dumps(channel.extra, sort_keys=True).encode()).hexdigest()
+            identity = dict(tenant_id=str(tenant_id), channel_id=str(channel.id), receiver=receiver,
+                            operator_id=request.META['HTTP_USERID'], digest=digest, text=text, count=1)
+            if data.get('mode', 'preview') == 'preview':
+                token = signing.dumps({**identity, 'nonce': uuid.uuid4().hex}, salt='notification-test')
+                app_id = channel.extra.get('wc_corp_id') or channel.extra.get('fs_app_id') or channel.extra.get('dt_app_key')
+                return api_response(0, '仅预览，尚未发送任何消息', dict(channel_name=channel.name, platform=channel.type,
+                    app_id=app_id, agent_id=channel.extra.get('wc_agent_id') or channel.extra.get('dt_agent_id'),
+                    receiver=receiver, text=text, count=1, confirmation_token=token,
+                    live_test_enabled=getattr(settings, 'NOTIFICATION_LIVE_TEST_ENABLED', False)))
+            if data.get('mode') != 'send' or data.get('confirmed') is not True:
+                raise CustomCommonException('请先预览并确认测试应用、接收人、内容和发送次数')
+            if not getattr(settings, 'NOTIFICATION_LIVE_TEST_ENABLED', False):
+                raise CustomCommonException('真实测试发送未启用，当前仅支持预览')
+            payload = signing.loads(data.get('confirmation_token', ''), salt='notification-test', max_age=120)
+            if any(payload.get(key) != value for key, value in identity.items()):
+                raise CustomCommonException('测试配置已变化，请重新预览确认')
+            with transaction.atomic():
+                locked = Notification.objects.select_for_update().get(id=channel.id, tenant_id=tenant_id)
+                # Re-check config after taking the lock; consume before sending to prevent duplicate clicks.
+                if hashlib.sha256(json.dumps(locked.extra, sort_keys=True).encode()).hexdigest() != digest:
+                    raise CustomCommonException('测试配置已变化，请重新预览确认')
+                receipts = list((locked.label or {}).get('test_receipts', []))
+                if any(item['nonce'] == payload['nonce'] for item in receipts):
+                    raise CustomCommonException('此确认已使用，请勿重复发送')
+                from datetime import datetime, timedelta
+                if sum(datetime.fromisoformat(item['at']) > timezone.now() - timedelta(minutes=1) for item in receipts) >= 10:
+                    raise CustomCommonException('测试发送过于频繁，请稍后再试')
+                receipts.append(dict(nonce=payload['nonce'], at=timezone.now().isoformat()))
+                locked.label = {**(locked.label or {}), 'test_receipts': receipts[-100:]}
+                locked.save(update_fields=['label', 'updated_at'])
+            message_id = AppSender(channel).send(receiver, text)
+            return api_response(0, '平台已接受1条测试消息，请在客户端确认收到', {'message_id': str(message_id)})
+        except (signing.BadSignature, signing.SignatureExpired):
+            return api_response(-1, '测试确认已失效，请重新预览', {})
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), {})
+        except Exception:
+            return api_response(-1, '测试失败，请检查应用配置、网络或接收人', {})

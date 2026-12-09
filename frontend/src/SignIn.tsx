@@ -1,17 +1,14 @@
+import AccountSelfService from './components/Auth/AccountSelfService';
+import { AccountOptions, getAccountOptions } from './services/accountSelfService';
+import './SignIn.css';
 import CloseIcon from '@mui/icons-material/Close';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Container from '@mui/material/Container';
 import CssBaseline from '@mui/material/CssBaseline';
 import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
-import Link from '@mui/material/Link';
-import { createTheme, ThemeProvider } from '@mui/material/styles';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDispatch, useSelector } from 'react-redux';
@@ -31,26 +28,14 @@ import { setCookie } from './utils/cookie';
 import { getJwtExpiration } from './utils/jwt';
 
 
-function Copyright(props: any) {
-  return (
-    <Typography variant="body2" color="text.secondary" align="center" {...props}>
-      {'Copyright © '}
-      <Link color="inherit" href="https://github.com/blackholll/loonflow">
-        loonflow
-      </Link>{' '}
-      {'2018-' + new Date().getFullYear()}
-      {'.'}
-    </Typography>
-  );
-}
-
-
-const defaultTheme = createTheme();
-
 export default function SignIn() {
   const { t, i18n } = useTranslation();
+  const [accountMode, setAccountMode] = useState<'register' | 'reset' | null>(null);
+  const [accountOptions, setAccountOptions] = useState<AccountOptions>({ allowRegistration: false, emailReady: false });
+  useEffect(() => { const refresh = () => { getAccountOptions().then(res => { if (res.code === 0) setAccountOptions(res.data); }).catch(() => setAccountOptions({ allowRegistration: false, emailReady: false })); }; refresh(); window.addEventListener('focus', refresh); return () => window.removeEventListener('focus', refresh); }, []);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [oauthTypes, setOauthTypes] = useState<Array<{ type: string; name: string }>>([]);
   const [showWecomDialog, setShowWecomDialog] = useState(false);
   const [wecomConfig, setWecomConfig] = useState<{
@@ -130,6 +115,8 @@ export default function SignIn() {
   };
 
   const handleSubmit = async () => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       const responseData = await login(email, password);
       if (responseData.code === -1) {
@@ -162,6 +149,8 @@ export default function SignIn() {
     } catch (error: any) {
       showMessage(error.message, 'error');
       console.error('login fail:', error);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -211,90 +200,33 @@ export default function SignIn() {
   };
 
   return (
-    <ThemeProvider theme={defaultTheme}>
-      <Container component="main" maxWidth="xs">
-        <CssBaseline />
-        <Box
-          sx={{
-            marginTop: 8,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-          }}
-        >
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-
-            <img src={"/loonflow_logo1.png"} alt="Logo" style={{ width: '50px', height: '50px', display: 'block' }} />
-            <Typography variant="h5" sx={{ ml: 2 }}>
-              {t('signIn.title')}
-            </Typography>
-          </Box>
-          <Typography variant="body2" sx={{ textAlign: 'center', mt: 2, maxWidth: '100%' }}>
-            {t('signIn.description')}
-          </Typography>
-          <Box component="form" noValidate sx={{ mt: 1 }}>
-            <TextField
-              margin="normal"
-              required
-              fullWidth
-              id="email"
-              label={t('signIn.emailLabel')}
-              name="email"
-              autoComplete="email"
-              autoFocus
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <TextField
-              margin="normal"
-              required
-              fullWidth
-              name="password"
-              label={t('signIn.passwordLabel')}
-              type="password"
-              id="password"
-              autoComplete="current-password"
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <Button
-              fullWidth
-              onClick={handleSubmit}
-              variant="contained"
-              sx={{ mt: 3, mb: 2 }}
-            >
-              {t('signIn.signInButton')}
-            </Button>
-
-            {oauthTypes && oauthTypes.length > 0 && (
-              <>
-                <Divider sx={{ my: 2 }}>
-                  <Typography variant="body2" color="text.secondary">
-                    {t('signIn.orUseTheFollowingMethodsToLogin')}
-                  </Typography>
-                </Divider>
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                  {oauthTypes.map((oauth) => (
-                    <Button
-                      key={oauth.type}
-                      fullWidth
-                      variant="outlined"
-                      onClick={() => handleOAuthLogin(oauth.type)}
-                    >
-                      {getOAuthButtonText(oauth.type)}
-                    </Button>
-                  ))}
-                </Box>
-              </>
-            )}
-          </Box>
-        </Box>
-        <Copyright sx={{ mt: 8, mb: 4 }} />
-
+    <Box component="main" className="signin-hd-page" style={{ backgroundImage: "url('/images/login-landscape-hd.png')" }}>
+      <CssBaseline />
+      <h1 className="signin-sr-only">以数据之智，赴山海之远</h1>
+      <section className="signin-hd-card" aria-labelledby="signin-heading">
+        <header className="signin-hd-bar"><span>·　工单管理系统</span><span aria-hidden="true">×</span></header>
+        <div className="signin-hd-body">
+          <h2 id="signin-heading">欢迎登录</h2>
+          <p className="signin-hd-subtitle">统一入口，高效处理服务请求</p>
+          <form className="signin-hd-form" onSubmit={event => { event.preventDefault(); void handleSubmit(); }}>
+            <input aria-label={t('signIn.emailLabel')} placeholder={t('signIn.emailLabel')}
+              required type="email" name="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
+            <input aria-label={t('signIn.passwordLabel')} placeholder={t('signIn.passwordLabel')}
+              required type="password" name="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
+            <button className="signin-hd-submit" type="submit" disabled={submitting}>
+              {t(submitting ? 'signIn.loggingIn' : 'signIn.signInButton')}
+            </button>
+          </form>
+          <div className="signin-hd-links">
+            <button type="button" onClick={() => setAccountMode('reset')}>忘记密码</button>
+            <button type="button" disabled={!accountOptions.allowRegistration} title={accountOptions.allowRegistration ? '注册账号' : '管理员已禁止注册'} onClick={() => setAccountMode('register')}>注册账号</button>
+          </div>
+          {!!oauthTypes.length && <div className="signin-hd-oauth">{oauthTypes.map(oauth =>
+            <Button key={oauth.type} size="small" onClick={() => handleOAuthLogin(oauth.type)}>{getOAuthButtonText(oauth.type)}</Button>
+          )}</div>}
+        </div>
+      </section>
+      {accountMode && <AccountSelfService key={accountMode} mode={accountMode} emailReady={accountOptions.emailReady} close={() => setAccountMode(null)} onSuccess={address => { setEmail(address); setPassword(''); showMessage(accountMode === 'register' ? '注册成功，请登录' : '密码已重置，请重新登录', 'success'); setAccountMode(null); }} />}
         {/* wechat scan login dialog */}
         <Dialog
           open={showWecomDialog}
@@ -328,7 +260,6 @@ export default function SignIn() {
             )}
           </DialogContent>
         </Dialog>
-      </Container>
-    </ThemeProvider >
+    </Box>
   );
 }

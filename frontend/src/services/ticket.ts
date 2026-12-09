@@ -221,3 +221,8 @@ export const saveTicketDraft = async (params: { workflowId?: string; workflowVer
   const response = await apiClient.post('/api/v1.0/tickets', { ...params, saveDraft: true });
   return response.data;
 };
+
+export const getTicketFlowOverview = async (ticketId: string): Promise<import('../types/common').IApiResponse<import('../types/ticket').ITicketFlowOverview> | IApiErrResponse> => {
+  const response = await apiClient.get(`/api/v1.0/tickets/${ticketId}/flow_overview`);
+  return response.data;
+};

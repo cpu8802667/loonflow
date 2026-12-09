@@ -66,6 +66,7 @@ const useMenuItems = (): IMenuItem[] => {
         { text: t('menu.tenant'), path: '/setting/tenant', component: Home },
         { text: t('menu.application'), path: '/setting/application', component: Home },
         { text: t('menu.notification'), path: '/setting/notification', component: Home },
+        { text: t('menu.mail'), path: '/setting/mail', component: Home },
         { text: t('menu.authentication'), path: '/setting/authentication', component: Home },
       ]
     },

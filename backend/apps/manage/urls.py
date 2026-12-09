@@ -1,3 +1,4 @@
+from apps.manage.views import NotificationTestView
 from django.urls import path
 from apps.manage.views import index, CommonConfigView, NotificationView, SimpleNotificationView, NotificationDetailView
 from apps.manage.auth_views import (
@@ -11,6 +12,7 @@ from apps.manage.auth_views import (
 )
 
 urlpatterns = [
+    path("/notifications/<str:notification_id>/test", NotificationTestView.as_view()),
     path("", index),
     path("/common", CommonConfigView.as_view()),
     path("/notifications", NotificationView.as_view()),

@@ -240,3 +240,16 @@ class PersonalAccessToken(BaseCommonModel):
     last_used_at = models.DateTimeField("last_used_at", null=True, blank=True)
     revoked_at = models.DateTimeField("revoked_at", null=True, blank=True)
 
+
+
+class EmailVerification(BaseCommonModel):
+    email = models.EmailField(max_length=255)
+    purpose = models.CharField(max_length=20)
+    code_hash = models.CharField(max_length=128)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed = models.BooleanField(default=False)
+    ip_address = models.CharField(max_length=64, default='')
+
+    class Meta:
+        indexes = [models.Index(fields=['tenant_id', 'email', 'purpose', 'created_at'], name='account_verification_lookup')]

@@ -7,6 +7,7 @@ from apps.ticket.views import (
     TicketFlowHistoryView,
     TicketCurrentNodeInfosView,
     TicketFlowStepsView,
+    TicketFlowOverviewView,
     TicketDetailAdminActionsView,
     TicketMockExternalAssigneeView,
     TicketMockExternalDataSourceView,
@@ -18,6 +19,7 @@ from apps.ticket.views import (
 
 urlpatterns = [
     path('', TicketListView.as_view()),
+    path('/<str:ticket_id>/flow_overview', TicketFlowOverviewView.as_view()),
     path('/draft/files', TicketDraftFileUploadView.as_view()),
     path('/<str:tenant_id>/draft/files/<str:safe_name>', TicketDraftFileDownloadView.as_view()),
     path('/<str:ticket_id>/ticket_detail_form', TicketDetailFormView.as_view()),

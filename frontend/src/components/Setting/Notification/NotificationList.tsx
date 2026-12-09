@@ -1,3 +1,4 @@
+import NotificationTestDialog from './NotificationTestDialog';
 import { INotificationResEntity } from '@/types/notification';
 import { Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
 import { Button, Card, CardHeader, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
@@ -11,6 +12,7 @@ import NotificationDialog from './NotificationDialog';
 
 export const NotificationList = () => {
   const { t } = useTranslation();
+  const [testId, setTestId] = useState('');
   const [notificationDatas, setNotificationDatas] = useState<INotificationResEntity[]>([]);
   const [notificationListLoading, setNotificationListLoading] = useState<Boolean>(false);
   const [searchKey, setSearchKey] = useState('');
@@ -88,6 +90,7 @@ export const NotificationList = () => {
   const closeDialog = () => {
     setOpenNotification(false);
     setOpenedAppId('');
+    void fetchNotificationList();
   }
 
   return (
@@ -121,6 +124,7 @@ export const NotificationList = () => {
                   <TableCell>{t(`common.${notification.type}`)}</TableCell>
                   <TableCell>
                     <Button size="small" startIcon={<EditIcon />} onClick={() => handleOpenNotification(notification.id)}>{t('common.edit')}</Button>
+                    {notification.type !== 'hook' && <Button size="small" onClick={() => setTestId(notification.id)}>测试通知</Button>}
                     <Button size="small" startIcon={<DeleteIcon />} color="error" onClick={() => handleDeleteClick(notification.id)}>{t('common.delete')}</Button>
                   </TableCell>
                 </TableRow>
@@ -137,6 +141,7 @@ export const NotificationList = () => {
         onPageChange={handleChangePage}
         onRowsPerPageChange={handleChangeRowsPerPage}
       />
+      {testId && <NotificationTestDialog id={testId} close={() => setTestId('')} />}
       <NotificationDialog open={openNotification} notificationId={openedNotificationId} onClose={() => closeDialog()} />
       <Dialog open={openDeleteConfirm} onClose={handleConfirmClose}>
         <DialogTitle>{t('common.confirm')}</DialogTitle>

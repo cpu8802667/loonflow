@@ -125,50 +125,9 @@ def flow_notification_task(tenant_id:str, ticket_id: str, target_node_id: str):
     :param action_id:
     :return:
     """
-    # 1. get ticket recored 2.get notificaton id from workflow info 3.get notificaton configure 4. get assignee info 5. send notification
-    ticket_record = ticket_base_service_ins.get_ticket_by_id(tenant_id, ticket_id)
-    workflow_id = ticket_record.workflow_id
-    workflow_version_id = ticket_record.workflow_version_id
-    workflow_notification_record = workflow_notification_service_ins.get_notification_record_by_workflow_id_and_version_id(tenant_id, workflow_id, workflow_version_id)
-    title_template = workflow_notification_record.title_template
-    content_template = workflow_notification_record.content_template
-    if workflow_notification_record.channels:
-        selected_channel_id_list = workflow_notification_record.channels.split(',')
-    else:
-        selected_channel_id_list = []
-        return True
-    ticket_field_values = ticket_field_service_ins.get_ticket_all_field_value(tenant_id, ticket_id)
-    title_template_format = title_template.format(**ticket_field_values)
-    content_template_format = content_template.format(**ticket_field_values)
-    
-    ticket_node_list = ticket_node_service_ins.get_ticket_current_nodes(tenant_id, ticket_id)
-    assignee_id_list = []
-    for ticket_node in ticket_node_list:
-        if ticket_node.node_id == target_node_id:
-            assignee_type = ticket_node.assignee_type
-            assignee = ticket_node.assignee
-            if assignee_type == "users":
-                # dept or role will transform to users then save to ticket_node table
-                assignee_id_list = assignee.split(',')
-    notification_to_user_record_list = account_user_service_ins.get_user_list_by_id_list(tenant_id, assignee_id_list)
-    notification_to_list =[]
-    for notification_to_user_record in notification_to_user_record_list:
-        notification_to_list.append(dict(
-            user_id=notification_to_user_record.id,
-            user_name=notification_to_user_record.name,
-            user_email=notification_to_user_record.email,
-            user_phone=notification_to_user_record.phone
-        ))
-    channel_notification_record_list = notification_service_ins.get_notification_record_by_id_list(tenant_id, selected_channel_id_list)
-    for channel_notification_record in channel_notification_record_list:
-        channel_type = channel_notification_record.type
-        if channel_type == 'hook':
-            # only support hook for now
-            signature, timestamp = common_service_ins.gen_signature_by_token(channel_notification_record.extra.get("hook_token"))
-            headers = dict(signature=signature, timestamp=timestamp)
-            requests.post(channel_notification_record.extra.get("hook_url"), headers=headers, json=dict(type="flow_notification", title=title_template_format, content=content_template_format, to_list=notification_to_list))
-    return True
-    
+    from service.manage.ticket_notification_delivery import deliver_ticket_notification
+    return deliver_ticket_notification(tenant_id, ticket_id, target_node_id)
+
 
 @app.task
 def flow_action_hook_task(tenant_id:str, ticket_id: str, event_type:str, workflow_id: str = '', workflow_version_id: str = ''):

@@ -162,3 +162,11 @@ export interface ITicketProgressStep {
 }
 
 export interface ITicketProgressRes extends IApiResponse<{ steps: ITicketProgressStep[] }> { }
+
+export interface ITicketFlowOverview {
+  ticketId: string; title: string; workflowName: string; versionName: string; actState: string;
+  createdAt: string; endedAt: string | null; elapsedSeconds: number;
+  progress: number; completedNodes: number; totalNodes: number; processingCount?: number; repeatCount?: number;
+  administrators: ITicketProgressPerson[]; currentNodeIds: string[]; currentNodeNames: string[];
+  processSchema: import('./workflow').IWorkflowDiagram;
+}

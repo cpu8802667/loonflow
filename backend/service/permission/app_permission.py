@@ -23,6 +23,8 @@ class AppPermissionCheck(MiddlewareMixin):
     app call permission check middleware
     """
     def process_request(self, request, *args, **kwargs):
+        if request.path in ('/api/v1.0/accounts/public/options', '/api/v1.0/accounts/public/code', '/api/v1.0/accounts/public/register', '/api/v1.0/accounts/public/reset'):
+            return
         if request.path == '/api/v1.0/login':
             # for jwt login
             return
@@ -149,4 +151,6 @@ class AppPermissionCheck(MiddlewareMixin):
             raise CustomCommonException('Internal Server Error')
         #  check user status
         user_info = AccountUserService.get_user_by_email(jwt_data.get("data").get('email'))
+        if (user_info.label or {}).get('auth_version', '') != jwt_data.get('auth_version', ''):
+            raise CustomCommonException('密码已变更，请重新登录')
         return user_info

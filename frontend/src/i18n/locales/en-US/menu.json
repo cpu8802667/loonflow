@@ -16,5 +16,6 @@
   "application": "Application",
   "notification": "Notification",
   "authentication": "Authentication",
-  "signin": "Sign In"
+  "signin": "Sign In",
+  "mail": "Email service"
 }

@@ -27,5 +27,12 @@
   "initializeWecomLoginPanelFailed": "initialize wecom login panel failed",
   "loadingScanLogin": "loading scan login",
   "pleaseUseWecomScanLogin": "please use wecom scan login",
-  "microsoftLogin": "signin with microsoft"
+  "microsoftLogin": "signin with microsoft",
+  "systemName": "Service Management",
+  "heroLineOne": "Turn insights",
+  "heroLineTwo": "into progress",
+  "heroSubtitle": "Connected workflows · Better collaboration",
+  "welcomeTitle": "Welcome back",
+  "loginSubtitle": "One place to manage every service request",
+  "accountHelp": "Contact your administrator for account or password help"
 }
