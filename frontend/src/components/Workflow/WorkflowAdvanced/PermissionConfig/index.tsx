@@ -1,315 +1,83 @@
-import { Autocomplete, Box, CircularProgress, FormLabel, Stack, TextField } from '@mui/material';
-import Grid from '@mui/material/Grid2';
-import React, { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import RemoteUserPicker from '../../../commonComponents/RemoteUserPicker';
+import { Alert, Autocomplete, Box, CircularProgress, Stack, TextField, Typography } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDeptPaths } from '../../../../services/dept';
 import { getSimpleUsers } from '../../../../services/user';
-import { ISimpleDeptPath } from '../../../../types/dept';
-import { ISimpleUser } from '../../../../types/user';
+import { getSimpleRoles } from '../../../../services/role';
 import { IpermissionInfo } from '../../../../types/workflow';
 
-interface PermissionConfigProps {
-    onPermissionConfigChange: (permissionConfig: IpermissionInfo) => void;
-    permissionConfig: IpermissionInfo;
+type Option = { label: string; value: string };
+type Kind = 'user' | 'role' | 'dept';
+async function fetchOptions(kind: Kind, search: string, ids: string[] = []): Promise<Option[]> {
+    const response = kind === 'user' ? await getSimpleUsers(search, ids.join(','), 1, 1000)
+        : kind === 'role' ? await getSimpleRoles(search, ids.join(','), 0, 1000)
+            : await getDeptPaths(search, ids.join(','), 1, 1000);
+    if (response.code !== 0) throw new Error(response.msg || '加载选项失败');
+    const data = response.data;
+    const rows = kind === 'user' ? data.userInfoList : kind === 'role' ? data.roleInfoList : data.deptPathList;
+    return (rows || []).map((item: any) => ({ value: item.id,
+        label: kind === 'user' && item.alias ? `${item.name}(${item.alias})` : item.path || item.name }));
 }
 
-interface IOption {
-    label: string;
-    value: string;
-}
-
-function PermissionConfig({ onPermissionConfigChange, permissionConfig }: PermissionConfigProps) {
-    const [permissionConfigInfo, setPermissionConfigInfo] = useState(permissionConfig);
-    const [loadingAdminUsers, setLoadingAdminUsers] = React.useState(false);
-    const [loadingDispatcherUsers, setLoadingDispatcherUsers] = React.useState(false);
-    const [loadingViewerUsers, setLoadingViewerUsers] = React.useState(false);
-    const [loadingViewerDepts, setLoadingViewerDepts] = React.useState(false);
-    const [selectedAdmins, setSelectedAdmins] = useState<{ label: string, value: string }[]>([]);
-    const [selectedDispatchers, setSelectedDispatchers] = useState<{ label: string, value: string }[]>([]);
-    const [selectedViewers, setSelectedViewers] = useState<{ label: string, value: string }[]>([]);
-    const [selectedViewerDepts, setSelectedViewerDepts] = useState<{ label: string, value: string }[]>([]);
-
-
-    const [adminUsers, setAdminUsers] = React.useState<IOption[]>([]);
-    const [dispatcherUsers, setDispatcherUsers] = React.useState<IOption[]>([]);
-    const [viewerUsers, setViewerUsers] = React.useState<IOption[]>([]);
-    const [viewerDepts, setViewerDepts] = React.useState<IOption[]>([]);
-    const { t } = useTranslation();
-
-    const handleAdminSelectChange = (value: { label: string, value: string }[]) => {
-        const newPermissionConfig = { ...permissionConfigInfo, adminIdList: value.map((v: any) => v.value) };
-        setPermissionConfigInfo(newPermissionConfig);
-        onPermissionConfigChange(newPermissionConfig);
-        setSelectedAdmins(value);
-    }
-
-    const handleDispatcherSelectChange = (value: { label: string, value: string }[]) => {
-        const newPermissionConfig = { ...permissionConfigInfo, dispatcherIdList: value.map((v: any) => v.value) };
-        setPermissionConfigInfo(newPermissionConfig);
-        onPermissionConfigChange(newPermissionConfig);
-        setSelectedDispatchers(value);
-    }
-
-    const handleViewerSelectChange = (value: { label: string, value: string }[]) => {
-        const newPermissionConfig = { ...permissionConfigInfo, viewerIdList: value.map((v: any) => v.value) };
-        setPermissionConfigInfo(newPermissionConfig);
-        onPermissionConfigChange(newPermissionConfig);
-        setSelectedViewers(value);
-    }
-
-    const handleViewerDeptSelectChange = (value: { label: string, value: string }[]) => {
-        const newPermissionConfig = { ...permissionConfigInfo, viewerDeptIdList: value.map((v: any) => v.value) };
-        setPermissionConfigInfo(newPermissionConfig);
-        onPermissionConfigChange(newPermissionConfig);
-        setSelectedViewerDepts(value);
-    }
-
-    const loadAdminUsers = async (searchValue: string = '') => {
-        if (loadingAdminUsers) return;
-        setLoadingAdminUsers(true);
-        try {
-            const response = await getSimpleUsers(searchValue);
-            if (response.code === 0) {
-                setAdminUsers(response.data.userInfoList.map((user: ISimpleUser) => ({ label: `${user.name}(${user.alias})`, value: user.id })) || []);
-            }
-        } catch (error) {
-            console.error('加载用户列表失败:', error);
-        } finally {
-            setLoadingAdminUsers(false);
-        }
-    };
-    const loadDispatcherUsers = async (searchValue: string = '') => {
-        if (loadingDispatcherUsers) return;
-        setLoadingDispatcherUsers(true);
-        try {
-            const response = await getSimpleUsers(searchValue);
-            if (response.code === 0) {
-                setDispatcherUsers(response.data.userInfoList.map((user: ISimpleUser) => ({ label: `${user.name}(${user.alias})`, value: user.id })) || []);
-            }
-        } catch (error) {
-            console.error('加载用户列表失败:', error);
-        } finally {
-            setLoadingDispatcherUsers(false);
-        }
-    }
-    const loadViewerUsers = async (searchValue: string = '') => {
-        if (loadingViewerUsers) return;
-        setLoadingViewerUsers(true);
-        try {
-            const response = await getSimpleUsers(searchValue);
-            if (response.code === 0) {
-                setViewerUsers(response.data.userInfoList.map((user: ISimpleUser) => ({ label: `${user.name}(${user.alias})`, value: user.id })) || []);
-            }
-        } catch (error) {
-            console.error('加载用户列表失败:', error);
-        } finally {
-            setLoadingViewerUsers(false);
-        }
-    }
-
-    const loadViewerDepts = async (searchValue: string = '') => {
-        if (loadingViewerDepts) return;
-        setLoadingViewerDepts(true);
-        try {
-            const response = await getDeptPaths(searchValue, '', 1, 10);
-            if (response.code === 0) {
-                setViewerDepts(response.data.deptPathList.map((dept: ISimpleDeptPath) => ({ label: dept.name, value: dept.id })) || []);
-            }
-        } catch (error) {
-            console.error('加载部门列表失败:', error);
-        } finally {
-            setLoadingViewerDepts(false);
-        }
-    }
-
-    const fetchSimpleUsers = async (searchValue: string = '', userIds: string = '', page = 1, perPage: 1000) => {
-        const response = await getSimpleUsers(searchValue, userIds, page, perPage);
-        if (response.code === 0) {
-            return response.data.userInfoList.map((user: ISimpleUser) => ({ label: `${user.name}(${user.alias})`, value: user.id })) || [];
-        }
-        return []
-    }
-    const fetchDeptPaths = async (searchValue: string = '', deptIds: string = '', page = 1, perPage: 1000) => {
-        const response = await getDeptPaths(searchValue, deptIds, page, perPage);
-        if (response.code === 0) {
-            return response.data.deptPathList.map((dept: ISimpleDeptPath) => ({ label: dept.name, value: dept.id })) || [];
-        }
-        return []
-    }
-
-    const loadInitialData = useCallback(async () => {
-        if (permissionConfig.adminIdList.length > 0) {
-            fetchSimpleUsers('', permissionConfig.adminIdList.join(','), 1, 1000).then(data => setSelectedAdmins(data));
-        }
-        if (permissionConfig.dispatcherIdList.length > 0) {
-            fetchSimpleUsers('', permissionConfig.dispatcherIdList.join(','), 1, 1000).then(data => setSelectedDispatchers(data));
-        }
-        if (permissionConfig.viewerIdList.length > 0) {
-            fetchSimpleUsers('', permissionConfig.viewerIdList.join(','), 1, 1000).then(data => setSelectedViewers(data));
-        }
-        if (permissionConfig.viewerDeptIdList.length > 0) {
-            fetchDeptPaths('', permissionConfig.viewerDeptIdList.join(','), 1, 1000).then(data => setSelectedViewerDepts(data));
-        }
-    }, [permissionConfig.adminIdList, permissionConfig.dispatcherIdList, permissionConfig.viewerIdList, permissionConfig.viewerDeptIdList]);
-
+function PermissionPicker({ label, kind, ids, onChange }: { label: string; kind: Kind; ids: string[]; onChange: (ids: string[]) => void }) {
+    const [options, setOptions] = useState<Option[]>([]);
+    const [selected, setSelected] = useState<Option[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
+    const sequence = useRef(0);
+    const idsKey = JSON.stringify(ids);
     useEffect(() => {
-        loadInitialData();
-    }, [loadInitialData]);
-
-    return (
-        <Box>
-            <Stack spacing={3}>
-                <Grid container alignItems="flex-start" spacing={2}>
-                    <Grid size={3} sx={{ minWidth: 100, pt: 1 }}>
-                        <FormLabel>{t('workflow.advancedSettingLabel.permissionSettingLabel.admin')}</FormLabel>
-                    </Grid>
-                    <Grid size={9}>
-                        <Autocomplete
-                            multiple
-                            options={adminUsers}
-                            getOptionLabel={(option) => option.label}
-                            value={selectedAdmins}
-                            onChange={(e, value) => handleAdminSelectChange(value)}
-                            onInputChange={(e, value) => {
-                                if (value.length > 0) {
-                                    loadAdminUsers(value);
-                                }
-                            }}
-                            renderInput={(params) => (
-                                <TextField
-                                    {...params}
-                                    placeholder={t('common.searchWithKeyword')}
-                                    InputProps={{
-                                        ...params.InputProps,
-                                        endAdornment: (
-                                            <>
-                                                {loadingAdminUsers ? <CircularProgress color="inherit" size={20} /> : null}
-                                                {params.InputProps.endAdornment}
-                                            </>
-                                        ),
-                                    }}
-                                />
-                            )}
-                            loading={loadingAdminUsers}
-                            size="small"
-                            fullWidth
-                        />
-                    </Grid>
-                </Grid>
-                <Grid container alignItems="flex-start" spacing={2}>
-                    <Grid size={3} sx={{ minWidth: 100, pt: 1 }}>
-                        <FormLabel>{t('workflow.advancedSettingLabel.permissionSettingLabel.dispatcher')}</FormLabel>
-                    </Grid>
-                    <Grid size={9}>
-                        <Autocomplete
-                            multiple
-                            options={dispatcherUsers}
-                            getOptionLabel={(option) => option.label}
-                            value={selectedDispatchers}
-                            onChange={(e, value) => handleDispatcherSelectChange(value)}
-                            onInputChange={(e, value) => {
-                                if (value.length > 0) {
-                                    loadDispatcherUsers(value);
-                                }
-                            }}
-                            renderInput={(params) => (
-                                <TextField
-                                    {...params}
-                                    placeholder={t('common.searchWithKeyword')}
-                                    InputProps={{
-                                        ...params.InputProps,
-                                        endAdornment: (
-                                            <>
-                                                {loadingAdminUsers ? <CircularProgress color="inherit" size={20} /> : null}
-                                                {params.InputProps.endAdornment}
-                                            </>
-                                        ),
-                                    }}
-                                />
-                            )}
-                            loading={loadingAdminUsers}
-                            size="small"
-                            fullWidth
-                        />
-                    </Grid>
-                </Grid>
-                <Grid container alignItems="flex-start" spacing={2}>
-                    <Grid size={3} sx={{ minWidth: 100, pt: 1 }}>
-                        <FormLabel>{t('workflow.advancedSettingLabel.permissionSettingLabel.viewer')}</FormLabel>
-                    </Grid>
-                    <Grid size={9}>
-                        <Autocomplete
-                            multiple
-                            options={viewerUsers}
-                            getOptionLabel={(option) => option.label}
-                            value={selectedViewers}
-                            onChange={(e, value) => handleViewerSelectChange(value)}
-                            onInputChange={(e, value) => {
-                                if (value.length > 0) {
-                                    loadViewerUsers(value);
-                                }
-                            }}
-                            renderInput={(params) => (
-                                <TextField
-                                    {...params}
-                                    placeholder={t('common.searchWithKeyword')}
-                                    InputProps={{
-                                        ...params.InputProps,
-                                        endAdornment: (
-                                            <>
-                                                {loadingAdminUsers ? <CircularProgress color="inherit" size={20} /> : null}
-                                                {params.InputProps.endAdornment}
-                                            </>
-                                        ),
-                                    }}
-                                />
-                            )}
-                            loading={loadingAdminUsers}
-                            size="small"
-                            fullWidth
-                        />
-                    </Grid>
-                </Grid>
-                <Grid container alignItems="flex-start" spacing={2}>
-                    <Grid size={3} sx={{ minWidth: 100, pt: 1 }}>
-                        <FormLabel>{t('workflow.advancedSettingLabel.permissionSettingLabel.viewerDept')}</FormLabel>
-                    </Grid>
-                    <Grid size={9}>
-                        <Autocomplete
-                            multiple
-                            options={viewerDepts}
-                            getOptionLabel={(option) => option.label}
-                            value={selectedViewerDepts}
-                            onChange={(e, value) => handleViewerDeptSelectChange(value)}
-                            onInputChange={(e, value) => {
-                                if (value.length > 0) {
-                                    loadViewerDepts(value);
-                                }
-                            }}
-                            renderInput={(params) => (
-                                <TextField
-                                    {...params}
-                                    placeholder={t('common.searchWithKeyword')}
-                                    InputProps={{
-                                        ...params.InputProps,
-                                        endAdornment: (
-                                            <>
-                                                {loadingViewerDepts ? <CircularProgress color="inherit" size={20} /> : null}
-                                                {params.InputProps.endAdornment}
-                                            </>
-                                        ),
-                                    }}
-                                />
-                            )}
-                            loading={loadingAdminUsers}
-                            size="small"
-                            fullWidth
-                        />
-                    </Grid>
-                </Grid>
-            </Stack>
-        </Box>
-    );
+        let cancelled = false;
+        const values: string[] = JSON.parse(idsKey);
+        if (!values.length) { setSelected([]); return; }
+        fetchOptions(kind, '', values).then(items => {
+            if (!cancelled) setSelected(values.map(id => items.find(item => item.value === id) || { value: id, label: '已失效的授权对象' }));
+        }).catch(() => { if (!cancelled) setError('已选授权加载失败，请重试'); });
+        return () => { cancelled = true; };
+    }, [kind, idsKey]);
+    const search = useCallback(async (value: string) => {
+        const request = ++sequence.current;
+        setLoading(true); setError('');
+        try {
+            const items = await fetchOptions(kind, value);
+            if (request === sequence.current) setOptions(items);
+        } catch (err) {
+            if (request === sequence.current) { setError('加载失败，请重新打开或搜索'); setOptions([]); }
+        } finally { if (request === sequence.current) setLoading(false); }
+    }, [kind]);
+    return <Autocomplete multiple options={options} value={selected.filter(item => ids.includes(item.value))}
+        onOpen={() => void search('')} onChange={(_, values) => { setSelected(values); onChange(values.map(item => item.value)); }}
+        onInputChange={(_, value, reason) => { if (reason === 'input' || reason === 'clear') void search(value); }}
+        filterOptions={items => items} getOptionLabel={item => item.label}
+        isOptionEqualToValue={(a, b) => a.value === b.value} loading={loading}
+        noOptionsText={error || '暂无匹配项'} loadingText="正在加载…" size="small" fullWidth
+        renderInput={params => <TextField {...params} label={label} placeholder="点击选择或输入关键词搜索"
+            error={!!error} helperText={error} InputProps={{ ...params.InputProps, endAdornment: <>
+                {loading && <CircularProgress size={18} />}{params.InputProps.endAdornment}</> }} />} />;
 }
 
-export default PermissionConfig;
+export default function PermissionConfig({ permissionConfig, onPermissionConfigChange }: {
+    permissionConfig: IpermissionInfo; onPermissionConfigChange: (config: IpermissionInfo) => void;
+}) {
+    const configRef = useRef(permissionConfig);
+    configRef.current = permissionConfig;
+    const update = (key: keyof IpermissionInfo, ids: string[]) => {
+        const next = { ...configRef.current, [key]: ids };
+        configRef.current = next;
+        onPermissionConfigChange(next);
+    };
+    const picker = (key: keyof IpermissionInfo, label: string, kind: Kind) => kind === 'user' ? <RemoteUserPicker key={key} label={label} ids={permissionConfig[key] || []} onChange={ids => update(key, ids)} /> : <PermissionPicker key={key}
+        label={label} kind={kind} ids={permissionConfig[key] || []} onChange={ids => update(key, ids)} />;
+    return <Box sx={{ maxWidth: 760 }}><Stack spacing={3}>
+        <Alert severity="info">人员、角色或部门满足任意一项即获得权限。工单干预权限包含查看权限；角色成员调整后实时生效。</Alert>
+        <Stack spacing={2}><Typography fontWeight={600}>流程管理员</Typography>
+            {picker('adminIdList', '管理员（可多选）', 'user')}</Stack>
+        <Stack spacing={2}><Typography fontWeight={600}>工单干预</Typography>
+            {picker('dispatcherIdList', '工单干预人员', 'user')}
+            {picker('dispatcherRoleIdList', '工单干预角色', 'role')}</Stack>
+        <Stack spacing={2}><Typography fontWeight={600}>工单查看</Typography>
+            {picker('viewerIdList', '工单查看人员', 'user')}
+            {picker('viewerRoleIdList', '工单查看角色', 'role')}
+            {picker('viewerDeptIdList', '工单查看部门（包含下级部门）', 'dept')}</Stack>
+    </Stack></Box>;
+}

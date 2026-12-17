@@ -21,7 +21,7 @@ def index(request):
     :param request:
     :return:
     """
-    return HttpResponse("This is loonflow's api server, please view frontend page, reference: http://loonflow.readthedocs.io/")
+    return HttpResponse("This is aioflow's API server, please view frontend page, reference: http://loonflow.readthedocs.io/")
 
 
 class CommonConfigView(BaseView):
@@ -214,7 +214,7 @@ class NotificationTestView(BaseView):
         from django.utils import timezone
         from apps.manage.models import Notification
         from service.manage.enterprise_notification import AppSender, validate_receiver
-        text = '【Loonflow通知测试】这是一条企业应用通知测试消息，无需处理。'
+        text = '【aioflow通知测试】这是一条企业应用通知测试消息，无需处理。'
         tenant_id = request.META['HTTP_TENANTID']
         try:
             data = json.loads(request.body)

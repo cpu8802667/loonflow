@@ -10,6 +10,7 @@ import {
     InsertDriveFile as FileIcon,
     Groups as GroupsIcon,
     Pin as NumberIcon,
+    LockOutlined as SensitiveIcon,
     RadioButtonChecked as RadioButtonIcon,
     Schedule,
     ExpandMore as SelectIcon,
@@ -218,6 +219,10 @@ const getBasicComponentTemplates = (t: any): ComponentTemplate[] => [
                 displayStyle: 'text' as const
             }
         }
+    },
+    {
+        type: 'sensitive', componentName: '敏感字段', icon: <SensitiveIcon />,
+        defaultProps: { layout: { span: 6 } }
     }
 ];
 
@@ -291,11 +296,22 @@ const getInfoComponentTemplates = (t: any): ComponentTemplate[] => [
     }
 ];
 
+const getCompositeComponentTemplates = (): ComponentTemplate[] => [
+    {
+        type: 'inline_table', componentName: '内联表', icon: <NumberIcon />,
+        defaultProps: { layout: { span: 12 }, props: { columns: [] } },
+    }
+];
+
 // create function to get component categories
 const getComponentCategories = (t: any) => ({
     basic: {
         title: t('workflow.componentCategories.basicComponent'),
         components: getBasicComponentTemplates(t)
+    },
+    composite: {
+        title: '复杂组合组件',
+        components: getCompositeComponentTemplates()
     },
     info: {
         title: t('workflow.componentCategories.infoComponent'),

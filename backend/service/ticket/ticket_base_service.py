@@ -1,3 +1,4 @@
+from service.ticket.field_visibility import hidden_linked_fields
 import re
 import copy
 import json
@@ -9,10 +10,10 @@ import shutil
 
 import redis
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Count
 from django.conf import settings
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
-from apps.workflow.models import Component, Record as WorkflowRecord, Hook as WorkflowHook
+from apps.workflow.models import Component, Record as WorkflowRecord, Hook as WorkflowHook, Node as WorkflowNode
 from apps.ticket.models import Record as TicketRecord, CustomField, User as TicketUser, Node as TicketNode
 from service.account.account_dept_service import account_dept_service_ins
 from service.account.account_role_service import account_role_service_ins
@@ -51,12 +52,24 @@ def _migrate_draft_files_in_fields(ticket_id, fields_dict, upload_dir):
     :return:
     
     """
-    pattern = r'/api/v1\.0/tickets/([^/]+)/draft/files/([^/]+\.\w+)$'
+    pattern = r'/api/v1\.0/tickets/([^/]+)/draft/files/([^/\\]+)$'
 
     if not fields_dict or not upload_dir:
         return fields_dict
     result = copy.deepcopy(fields_dict)
     for field_key, field_value in result.items():
+        if isinstance(field_value, dict) and isinstance(field_value.get('rows'), list):
+            for row in field_value['rows']:
+                if not isinstance(row, dict):
+                    continue
+                for cell in row.get('cells') or []:
+                    if not isinstance(cell, dict) or not isinstance(cell.get('value'), list):
+                        continue
+                    values = cell['value']
+                    if values and all(isinstance(item, dict) and ('file_path' in item or 'filePath' in item) for item in values):
+                        files = [{'file_name': item.get('file_name', item.get('fileName', '')), 'file_path': item.get('file_path', item.get('filePath', ''))} for item in values]
+                        cell['value'] = _migrate_draft_files_in_fields(ticket_id, {'files': files}, upload_dir)['files']
+            continue
         try:
             arr = json.loads(field_value) if isinstance(field_value, str) else field_value
             if not isinstance(arr, list):
@@ -73,12 +86,16 @@ def _migrate_draft_files_in_fields(ticket_id, fields_dict, upload_dir):
                     continue
                 
                 safe_name = re.match(pattern, fp).group(2)
-                if not safe_name:
+                if not safe_name or '..' in safe_name:
                     new_list.append(item)
                     continue
                 draft_path = os.path.join(upload_dir, 'draft', safe_name)
                 if not os.path.isfile(draft_path):
-                    new_list.append(item)
+                    # Another inline row may reference the same draft attachment.
+                    if os.path.isfile(os.path.join(upload_dir, str(ticket_id), safe_name)):
+                        new_list.append(dict(item, file_path=fp.replace('/draft/', f'/{ticket_id}/')))
+                    else:
+                        new_list.append(item)
                     continue
                 ticket_dir = os.path.join(upload_dir, str(ticket_id))
                 try:
@@ -87,7 +104,8 @@ def _migrate_draft_files_in_fields(ticket_id, fields_dict, upload_dir):
                     continue
                 dest_path = os.path.join(ticket_dir, safe_name)
                 try:
-                    shutil.move(draft_path, dest_path)
+                    # Retain staging data so a later form validation failure can be retried.
+                    shutil.copy2(draft_path, dest_path)
                 except (OSError, shutil.Error):
                     continue
                 new_url = "/api/v1.0/tickets/{}/files/{}".format(ticket_id, safe_name)
@@ -131,7 +149,7 @@ class TicketBaseService(BaseService):
         if getattr(settings, 'LOONFLOW_DATA_DIR', None) and fields:
             fields = _migrate_draft_files_in_fields(ticket_id, fields,
                 os.path.join(settings.LOONFLOW_DATA_DIR, str(tenant_id), 'ticket_uploads'))
-        ticket_field_service_ins.update_ticket_fields(tenant_id, ticket_id, operator_id, workflow_id, version_id, fields)
+        ticket_field_service_ins.update_ticket_fields(tenant_id, ticket_id, operator_id, workflow_id, version_id, fields, draft=True)
         return str(ticket_id)
 
     @classmethod
@@ -175,13 +193,15 @@ class TicketBaseService(BaseService):
         # get granted workflow_id_list base by app_name
         from service.workflow.workflow_permission_service import workflow_permission_service_ins
         app_workflow_id_list = workflow_permission_service_ins.get_workflow_id_list_by_permission('api', 'app', app_name)
+        app_workflow_id_list = [str(value) for value in app_workflow_id_list]
         if not app_workflow_id_list:
             return dict(ticket_result_restful_list=[], paginator_info=dict(per_page=per_page, page=page, total=0))
          
         if creator_id:
             query_params &= Q(creator_id=creator_id)
         if kwargs.get('act_state'):
-            query_params &= Q(act_state=kwargs.get('act_state'))
+            state = kwargs.get('act_state')
+            query_params &= Q(act_state__in=['on-going', 'on_going']) if state in ('on-going', 'on_going') else Q(act_state=state)
 
         if kwargs.get('creator'):
             query_params &= Q(creator=kwargs.get('creator'))
@@ -216,7 +236,9 @@ class TicketBaseService(BaseService):
         else:
             final_workflow_id_list = app_workflow_id_list
 
+        workflow_count_query = query_params & Q(workflow_id__in=app_workflow_id_list)
         query_params &= Q(workflow_id__in=final_workflow_id_list)
+        workflow_counts = []
 
         if reverse:
             order_by_str = '-created_at'
@@ -228,6 +250,13 @@ class TicketBaseService(BaseService):
             ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
         elif category == 'duty':
             duty_query_expression = Q(ticket_user__as_assignee=True, ticket_user__user_id=user_id)
+            workflow_counts = list(TicketRecord.objects.filter(workflow_count_query & duty_query_expression)
+                .order_by().values('workflow_id').annotate(pending_count=Count('id', distinct=True)))
+            from apps.workflow.models import BasicInfo
+            names = dict(BasicInfo.objects.filter(tenant_id=tenant_id, workflow_id__in=[item['workflow_id'] for item in workflow_counts])
+                .order_by('updated_at').values_list('workflow_id', 'name'))
+            workflow_counts = [dict(workflow_id=str(item['workflow_id']), pending_count=item['pending_count'],
+                name=names.get(item['workflow_id'], '未命名工作流')) for item in workflow_counts]
             query_params &= duty_query_expression
             ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
         elif category == 'relation':
@@ -238,29 +267,29 @@ class TicketBaseService(BaseService):
             worked_query_expression = Q(ticket_user__user_id=user_id, ticket_user__as_processor=True)
             query_params &= worked_query_expression
             ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
-        elif category == 'intervene':
-            category_workflow_id_list = workflow_permission_service_ins.get_workflow_id_list_by_permission('dispatcher', 'user', user_id)
-            query_params &= Q(workflow_id__in=category_workflow_id_list)
-            # ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
-            ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str)
-        elif category in ('view'):
-            category_workflow_id_list = workflow_permission_service_ins.get_workflow_id_list_by_permission(category, 'user', user_id)
-            if category == 'view':
-                parent_department_id_list = account_user_service_ins.get_user_parent_dept_id_list(tenant_id, user_id)
-                if parent_department_id_list:
-                    view_department_workflow_id_list = workflow_permission_service_ins.get_workflow_id_list_by_permission(
-                            category, 'department', ','.join(parent_department_id_list))
-                    category_workflow_id_list = list(set(category_workflow_id_list).union(set(view_department_workflow_id_list)))
-            query_params &= Q(workflow_id__in=category_workflow_id_list)
-            # ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
-            ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str)
+        elif category in ('view', 'intervene'):
+            user_obj = account_user_service_ins.get_user_by_user_id(tenant_id, user_id)
+            if user_obj.type != 'admin':
+                from service.permission.menu_permission import has_permission
+                if not has_permission(tenant_id, user_id, 'ticket_view' if category == 'view' else 'ticket_intervene'):
+                    raise CustomCommonException('没有此工单菜单的使用权限')
+                permission = 'view' if category == 'view' else 'dispatcher'
+                grants = workflow_permission_service_ins.permission_grants(tenant_id, user_id, permission)
+                query_params &= Q(workflow_version_id__in=grants.values('version_id'))
+            query_params &= ~Q(act_state='in_draft')
+            ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
         else:
             # category is all, only admin can get all tickets
             user_obj = account_user_service_ins.get_user_by_user_id(tenant_id, user_id)
             if user_obj.type != 'admin':
-                raise CustomCommonException("only admin can get all tickets")
+                from service.permission.menu_permission import has_permission
+                if not has_permission(tenant_id, user_id, 'ticket_all'):
+                    raise CustomCommonException('没有所有工单菜单权限')
+                grants = workflow_permission_service_ins.permission_grants(tenant_id, user_id, 'view')
+                query_params &= Q(workflow_version_id__in=grants.values('version_id')) | Q(ticket_user__user_id=user_id)
+                query_params &= ~Q(act_state='in_draft') | Q(creator_id=user_id)
             # ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
-            ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str)
+            ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
 
         paginator = Paginator(ticket_objects, per_page)
 
@@ -282,7 +311,27 @@ class TicketBaseService(BaseService):
                 # 兜底：至少返回基础字段，避免序列化失败
                 ticket_result_restful_list.append(dict(id=str(getattr(ticket_obj, 'id', '')), title=getattr(ticket_obj, 'title', ''), act_state=getattr(ticket_obj, 'act_state', '')))
 
-        return dict(ticket_result_restful_list=ticket_result_restful_list,
+        if category in ('view', 'intervene'):
+            from apps.account.models import User as AccountUser
+            from apps.ticket.models import FlowHistory
+            from django.utils import timezone
+            from django.db.models import Max
+            page_ids = [item['id'] for item in ticket_result_restful_list]
+            nodes = list(TicketNode.objects.filter(tenant_id=tenant_id, ticket_id__in=page_ids, is_active=True).select_related('node'))
+            ids = {value for node in nodes if node.assignee_type in ('user', 'users') for value in (node.assignee or '').split(',') if value}
+            names = {str(user.id): user.alias or user.name for user in AccountUser.objects.filter(tenant_id=tenant_id, id__in=ids)}
+            ends = {str(row['ticket_id']): row['last'] for row in FlowHistory.objects.filter(tenant_id=tenant_id, ticket_id__in=page_ids)
+                    .exclude(action_type__in=['add_comment', 'comment']).values('ticket_id').annotate(last=Max('created_at'))}
+            tickets = {str(item.id): item for item in ticket_result_object_list}
+            for item in ticket_result_restful_list:
+                ticket = tickets[str(item['id'])]
+                current = [node for node in nodes if str(node.ticket_id) == str(ticket.id)]
+                item['current_node_names'] = [node.node.name for node in current]
+                item['current_assignee_names'] = list(dict.fromkeys(names[value] for node in current for value in (node.assignee or '').split(',') if value in names))
+                end = ends.get(str(ticket.id), ticket.created_at) if ticket.act_state in ('finished', 'closed', 'force_closed') else timezone.now()
+                item['elapsed_minutes'] = max(0, int((end - ticket.created_at).total_seconds() // 60))
+
+        return dict(ticket_result_restful_list=ticket_result_restful_list, workflow_counts=workflow_counts,
                           paginator_info=dict(per_page=per_page, page=page, total=paginator.count))
 
     @classmethod
@@ -297,6 +346,8 @@ class TicketBaseService(BaseService):
         :return:
         """
         workflow_id = request_data_dict.get('workflow_id')
+        from service.workflow.workflow_lifecycle import require_enabled
+        require_enabled(tenant_id, workflow_id)
         cc_to_user_id_list = request_data_dict.get('cc_to_user_id_list', [])
         # get version id
         workflow_version = request_data_dict.get('workflow_version', '')
@@ -309,7 +360,9 @@ class TicketBaseService(BaseService):
         # check whether current call source has permission to create this type ticket
         workflow_permission_service_ins.app_workflow_permission_check(tenant_id, workflow_id, version_id, app_name)
         # pre_create_hook check
-        workflow_hook_service_ins.pre_create_hook(tenant_id, operator_id, workflow_id, version_id, request_data_dict)
+        from service.ticket.sensitive_field import without_sensitive_fields
+        hook_data = dict(request_data_dict, fields=without_sensitive_fields(tenant_id, workflow_id, version_id, request_data_dict.get('fields', {})))
+        workflow_hook_service_ins.pre_create_hook(tenant_id, operator_id, workflow_id, version_id, hook_data)
 
         action_id = request_data_dict.get('action_id')
         parent_ticket_id = request_data_dict.get('parent_ticket_id', '')
@@ -344,12 +397,17 @@ class TicketBaseService(BaseService):
             elif field_permission == 'optional':
                 update_field_list.append(field_key)
         
+        linked_hidden = hidden_linked_fields(
+            workflow_component_service_ins.get_workflow_custom_fields(tenant_id, workflow_id, version_id),
+            request_data_dict.get('fields', {}), field_permissions)
+        required_field_list = [key for key in required_field_list if key not in linked_hidden]
+        update_field_list = [key for key in update_field_list if key not in linked_hidden]
         if not skip_fields_required_check:
             for required_field in required_field_list:
                 if required_field in external_data_field_keys:
                     continue
                 if required_field not in request_data_dict.get('fields', {}).keys():
-                    raise CustomCommonException('field {} is required'.format(required_field))
+                    raise CustomCommonException('请填写“{}”'.format(next((field.get('component_name') or required_field for field in workflow_component_service_ins.get_workflow_custom_fields(tenant_id, workflow_id, version_id) if field.get('component_key') == required_field), required_field)))
         
 
         # get next node list. next node can be more than one
@@ -393,7 +451,7 @@ class TicketBaseService(BaseService):
         for field_key, field_value in request_data_dict.get('fields', {}).items():
             if field_key in update_field_list:
                 for_update_field[field_key] = field_value
-        ticket_field_service_ins.update_ticket_fields(tenant_id, ticket_id, operator_id, workflow_id, version_id, for_update_field)
+        ticket_field_service_ins.update_ticket_fields(tenant_id, ticket_id, operator_id, workflow_id, version_id, for_update_field, required_fields=required_field_list if not skip_fields_required_check else ())
 
         # update TicketNode
         next_ticket_node_result_list  = []
@@ -433,7 +491,7 @@ class TicketBaseService(BaseService):
         from tasks import flow_notification_task
         for next_ticket_node_result0 in next_ticket_node_result_list:
             if not next_ticket_node_result0.get('keep_previous', False):
-                transaction.on_commit(lambda node_id=next_ticket_node_result0.get("id"): flow_notification_task.apply_async(args=[str(tenant_id), str(ticket_id), str(node_id)], queue='loonflow'))
+                transaction.on_commit(lambda node_id=next_ticket_node_result0["node_id"]: flow_notification_task.apply_async(args=[str(tenant_id), str(ticket_id), str(node_id)], queue='loonflow'))
 
         # flow hook
         for next_ticket_node_result in next_ticket_node_result_list:
@@ -570,77 +628,88 @@ class TicketBaseService(BaseService):
                 if isinstance(value, str):
                     ticket_all_value_dict_copy[key] = value
 
-            def _convert_value_by_type(raw_value, field_type):
-                if field_type == 'number':
-                    try:
-                        return float(raw_value)
-                    except Exception:
-                        return None
-                return raw_value
-
-            def _compare(lhs, operator_str, rhs):
-                if lhs is None:
-                    return False
-                if operator_str == '==':
-                    return lhs == rhs
-                if operator_str == '!=':
-                    return lhs != rhs
-                if operator_str == '<':
-                    return lhs < rhs
-                if operator_str == '<=':
-                    return lhs <= rhs
-                if operator_str == '>':
-                    return lhs > rhs
-                if operator_str == '>=':
-                    return lhs >= rhs
-                return False
-
-            for next_edge_obj in next_edge_list:
-                props = getattr(next_edge_obj, 'props', {}) or {}
-                condition_groups = props.get('condition_groups')
-                matched = False
-                if condition_groups:
-                    # 组间 OR，组内 AND
-                    for group in condition_groups:
-                        conditions = group.get('conditions', []) if isinstance(group, dict) else []
-                        if not conditions:
-                            continue
-                        all_pass = True
-                        for cond in conditions:
-                            field_name = cond.get('field_name')
-                            operator_str = cond.get('operator')
-                            target_value_raw = cond.get('value')
-                            field_type = cond.get('field_type')
-                            current_value_raw = ticket_all_value_dict_copy.get(field_name)
-                            current_value = _convert_value_by_type(current_value_raw, field_type)
-                            target_value = _convert_value_by_type(target_value_raw, field_type)
-                            if not _compare(current_value, operator_str, target_value):
-                                all_pass = False
-                                break
-                        if all_pass:
-                            matched = True
-                            break
-                else:
-                    # 兼容旧版 condition_expression 字符串表达式
-                    condition_expression = props.get('condition_expression', '')
-                    if condition_expression:
+            from service.workflow.branch_conditions import applicant_context, select_branch, prop
+            branches = [{'id': str(edge.id), 'props': edge.props or {}} for edge in next_edge_list]
+            if any(prop(branch['props'], 'condition_version') == 2 for branch in branches):
+                creator_id = TicketRecord.objects.get(tenant_id=tenant_id, id=ticket_id).creator_id if ticket_id else operator_id
+                result = select_branch(branches, ticket_all_value_dict_copy, applicant_context(tenant_id, creator_id))
+                selected_edge = next(edge for edge in next_edge_list if str(edge.id) == result['selected'])
+                next_node_obj = workflow_node_service_ins.get_node_by_id(tenant_id, selected_edge.target_node_id)
+                result_node_list.append(next_node_obj.get_dict())
+                import logging
+                logging.getLogger('django').info('Gateway route: ticket=%s gateway=%s selected_edge=%s', ticket_id, target_node_obj.id, selected_edge.id)
+            else:
+                def _convert_value_by_type(raw_value, field_type):
+                    if field_type == 'number':
                         try:
-                            # 将变量以安全方式提供给格式化与 eval
-                            fmt_expr = condition_expression.format(**{
-                                k: (f"'''{v}'''" if isinstance(v, str) else v)
-                                for k, v in ticket_all_value_dict_copy.items()
-                            })
-                            import datetime, time  # for security， only support datetime, time, abs operation
-                            matched = bool(eval(fmt_expr, {"__builtins__": None}, {"datetime": datetime, "time": time, "abs": abs}))
+                            return float(raw_value)
                         except Exception:
-                            matched = False
+                            return None
+                    return raw_value
 
-                if matched:
-                    next_node_id = next_edge_obj.target_node_id
-                    next_node_obj = workflow_node_service_ins.get_node_by_id(tenant_id, next_node_id)
-                    result_node_list.append(next_node_obj.get_dict())
-                    # 仅支持命中一个条件分支
-                    break
+                def _compare(lhs, operator_str, rhs):
+                    if lhs is None:
+                        return False
+                    if operator_str == '==':
+                        return lhs == rhs
+                    if operator_str == '!=':
+                        return lhs != rhs
+                    if operator_str == '<':
+                        return lhs < rhs
+                    if operator_str == '<=':
+                        return lhs <= rhs
+                    if operator_str == '>':
+                        return lhs > rhs
+                    if operator_str == '>=':
+                        return lhs >= rhs
+                    return False
+
+                for next_edge_obj in next_edge_list:
+                    props = getattr(next_edge_obj, 'props', {}) or {}
+                    condition_groups = props.get('condition_groups')
+                    matched = False
+                    if condition_groups:
+                        # 组间 OR，组内 AND
+                        for group in condition_groups:
+                            conditions = group.get('conditions', []) if isinstance(group, dict) else []
+                            if not conditions:
+                                continue
+                            all_pass = True
+                            for cond in conditions:
+                                field_name = cond.get('field_name')
+                                operator_str = cond.get('operator')
+                                target_value_raw = cond.get('value')
+                                field_type = cond.get('field_type')
+                                current_value_raw = ticket_all_value_dict_copy.get(field_name)
+                                current_value = _convert_value_by_type(current_value_raw, field_type)
+                                target_value = _convert_value_by_type(target_value_raw, field_type)
+                                if not _compare(current_value, operator_str, target_value):
+                                    all_pass = False
+                                    break
+                            if all_pass:
+                                matched = True
+                                break
+                    else:
+                        # 兼容旧版 condition_expression 字符串表达式
+                        condition_expression = props.get('condition_expression', '')
+                        if condition_expression:
+                            try:
+                                # 将变量以安全方式提供给格式化与 eval
+                                fmt_expr = condition_expression.format(**{
+                                    k: (f"'''{v}'''" if isinstance(v, str) else v)
+                                    for k, v in ticket_all_value_dict_copy.items()
+                                })
+                                import datetime, time  # for security， only support datetime, time, abs operation
+                                matched = bool(eval(fmt_expr, {"__builtins__": None}, {"datetime": datetime, "time": time, "abs": abs}))
+                            except Exception:
+                                matched = False
+
+                    if matched:
+                        next_node_id = next_edge_obj.target_node_id
+                        next_node_obj = workflow_node_service_ins.get_node_by_id(tenant_id, next_node_id)
+                        result_node_list.append(next_node_obj.get_dict())
+                        # 仅支持命中一个条件分支
+                        break
         
         # add in-parallel node, but not current node
         for previous_ticket_node in previous_ticket_node_list:
@@ -802,18 +871,19 @@ class TicketBaseService(BaseService):
         # todo： get all ticket fields' value
         ticket_field_value_dict = ticket_field_service_ins.get_ticket_all_field_value(tenant_id, ticket_id)
         
-        if ticket_obj.act_state in("finished", "closed"):
+        if ticket_obj.act_state in("finished", "closed", "force_closed"):
             # ticket end, only view ticket
             component_result_list = workflow_base_service_ins.get_workflow_view_form(tenant_id, workflow_id, workflow_version_id)
         else:
             # todo: check whether user is current assignee
             current_assignee_info = ticket_user_service_ins.get_ticket_current_assignee_info(tenant_id, ticket_id)
-            if operator_id not in current_assignee_info.keys():
+            current_assignee_info = {str(key): value for key, value in current_assignee_info.items()}
+            if str(operator_id) not in current_assignee_info:
                 # user has view permission, since in view.py checked user view permission
                 component_result_list = workflow_base_service_ins.get_workflow_view_form(tenant_id, workflow_id, workflow_version_id)
             else:
                 # if has in_parallel node, and current node is not in_parallel node
-                assignee_node_ids = current_assignee_info.get(operator_id)
+                assignee_node_ids = current_assignee_info.get(str(operator_id))
                 assignee_node_ids_list = assignee_node_ids.split(',')
                 current_nodes = ticket_node_service_ins.get_ticket_current_nodes(tenant_id, ticket_id)
                 parallel_node_id_list = []
@@ -832,6 +902,17 @@ class TicketBaseService(BaseService):
                 else: 
                     component_result_list = workflow_base_service_ins.get_workflow_node_form(tenant_id, workflow_id, workflow_version_id, assignee_node_ids.split(',')[0])
 
+        # Authorized observers see read-only fields; hidden in every active branch stays hidden.
+        assigned = ticket_user_service_ins.get_ticket_current_assignee_info(tenant_id, ticket_id)
+        if str(operator_id) not in {str(key) for key in assigned}:
+            active = list(TicketNode.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, is_active=True).select_related('node'))
+            for component in component_result_list:
+                if component.get('type') == 'row':
+                    component['children'] = [field for field in component.get('children', [])
+                        if not active or any((item.node.props or {}).get('field_permissions', {}).get(field['component_key']) != 'hidden' for item in active)]
+                    for field in component['children']:
+                        field['component_permission'] = 'readonly'
+
         # set field value
         new_component_result_list = []
         for component in component_result_list:
@@ -849,6 +930,8 @@ class TicketBaseService(BaseService):
         workflow_metadata = workflow_base_service_ins.build_workflow_metadata_for_ticket_form(
             tenant_id, workflow_id, str(workflow_version_id)
         )
+        from service.ticket.inline_table_service import strip_inline_secrets
+        strip_inline_secrets(new_component_result_list)
         return new_component_result_list, workflow_metadata
                 
     @classmethod
@@ -865,10 +948,14 @@ class TicketBaseService(BaseService):
             raise CustomCommonException("ticket is not existed or has been deleted")
 
         user_obj = account_user_service_ins.get_user_by_user_id(tenant_id, user_id)
+        if ticket_obj.act_state == 'in_draft':
+            return str(ticket_obj.creator_id) == str(user_id)
         if user_obj.type == 'admin':
             return True
         workflow_ticket_view_permission = workflow_permission_service_ins.user_workflow_permission_check(tenant_id, ticket_obj.workflow_id, ticket_obj.workflow_version_id, user_id, 'view')
-        if workflow_ticket_view_permission:
+        from service.permission.menu_permission import permissions
+        menu_grants = permissions(tenant_id, user_id)
+        if workflow_ticket_view_permission and menu_grants.intersection({'ticket_view', 'ticket_intervene', 'ticket_all'}):
             return True
         
         # check relation permission
@@ -987,7 +1074,10 @@ class TicketBaseService(BaseService):
                     props=edge_info.props, target_node_name=edge_info.target_node.name
                 ))
         else:
-            action_base_node_id = ticket_node_service_ins.get_ticket_current_nodes(tenant_id, ticket_id)[0].node_id
+            active_nodes = ticket_node_service_ins.get_ticket_current_nodes(tenant_id, ticket_id)
+            if not active_nodes:
+                return [], ''
+            action_base_node_id = active_nodes[0].node_id
         if ticket_base_service_ins.ticket_view_permission_check(tenant_id, ticket_id, user_id):
             action_result_list.append(dict(
                 id='add_comment',
@@ -1035,7 +1125,7 @@ class TicketBaseService(BaseService):
         :return:
         """
         ticket_obj = TicketRecord.objects.get(id=ticket_id, tenant_id=tenant_id)
-        if ticket_obj.act_state in ("finished", "closed", "force_closed"):
+        if ticket_obj.act_state in ("in_draft", "finished", "closed", "force_closed"):
             return [], ''
 
         workflow_id = ticket_obj.workflow_id
@@ -1048,15 +1138,23 @@ class TicketBaseService(BaseService):
         else:
             has_admin_permission = workflow_permission_service_ins.user_workflow_permission_check(tenant_id, workflow_id, workflow_version_id, user_id, 'admin')
             if not has_admin_permission:
-                has_admin_permission = has_admin_permission and workflow_permission_service_ins.user_workflow_permission_check(tenant_id, workflow_id, workflow_version_id, user_id, 'dispatcher')
+                has_admin_permission = workflow_permission_service_ins.user_workflow_permission_check(tenant_id, workflow_id, workflow_version_id, user_id, 'dispatcher')
         if not has_admin_permission:
             return action_result_list, ''
-        action_base_node_id = ticket_node_service_ins.get_ticket_current_nodes(tenant_id, ticket_id)[0].node_id
+        from service.permission.menu_permission import has_permission
+        if user_obj.type != 'admin' and not has_permission(tenant_id, user_id, 'ticket_intervene'):
+            return [], ''
+        active_nodes = ticket_node_service_ins.get_ticket_current_nodes(tenant_id, ticket_id)
+        if not active_nodes:
+            return [], ''
+        action_base_node_id = active_nodes[0].node_id
         action_result_list.append(dict(
             id='force_forward',
-            name='force forward',
+            name='强制指派',
             type='force_forward',
-            props= {}
+            props={'active_nodes': [dict(id=str(item.node_id), name=item.node.name) for item in active_nodes],
+                   'target_nodes': [dict(id=str(item.id), name=item.name) for item in WorkflowNode.objects.filter(
+                       tenant_id=tenant_id, workflow_id=workflow_id, version_id=workflow_version_id).exclude(type='end').order_by('created_at', 'id')]}
         ))
         action_result_list.append(dict(
             id='force_close',
@@ -1150,7 +1248,14 @@ class TicketBaseService(BaseService):
         :return:
         """
         # todo: permission check
-        cls.ticket_admin_permission_check(tenant_id, ticket_id, operator_id)
+        if not cls.ticket_admin_permission_check(tenant_id, ticket_id, operator_id):
+            raise CustomCommonException('没有工单干预权限')
+        ticket = TicketRecord.objects.select_for_update().get(tenant_id=tenant_id, id=ticket_id)
+        if ticket.act_state in ('in_draft', 'finished', 'closed', 'force_closed'):
+            raise CustomCommonException('当前工单状态不允许干预')
+        props = request_data_dict.get('action_props') or {}
+        if not str(props.get('comment') or '').strip():
+            raise CustomCommonException('请填写干预原因')
         action_type = request_data_dict.get('action_type')
         if action_type == "force_forward":
             cls.force_forward_ticket(tenant_id, ticket_id, operator_id, request_data_dict)
@@ -1239,6 +1344,9 @@ class TicketBaseService(BaseService):
         user_record = account_user_service_ins.get_user_by_user_id(tenant_id, user_id)
         if user_record.type == "admin":
             return True
+        from service.permission.menu_permission import has_permission
+        if not has_permission(tenant_id, user_id, 'ticket_intervene'):
+            return False
         ticket_obj = TicketRecord.objects.get(id=ticket_id, tenant_id=tenant_id)
         workflow_id = ticket_obj.workflow_id
         workflow_version_id = ticket_obj.workflow_version_id
@@ -1298,14 +1406,45 @@ class TicketBaseService(BaseService):
         target_assignee_id = request_data_dict.get('action_props', {}).get('target_assignee_id')
         comment = request_data_dict.get('action_props', {}).get('comment', '')
         node_id = request_data_dict.get('action_props', {}).get('node_id')
-        ticket_node_service_ins.replace_node_assignee(tenant_id, ticket_id, operator_id, node_id, '', target_assignee_id)
-        ticket_user_service_ins.replace_user_assignee(tenant_id, ticket_id, operator_id, node_id, '', target_assignee_id)
+        target_node_id = request_data_dict.get('action_props', {}).get('target_node_id') or node_id
+        from apps.account.models import User as AccountUser
+        if not target_assignee_id or not AccountUser.objects.filter(tenant_id=tenant_id, id=target_assignee_id, is_active=True).exists():
+            raise CustomCommonException('请选择有效的处理人')
+        ticket = TicketRecord.objects.get(tenant_id=tenant_id, id=ticket_id)
+        target_node = WorkflowNode.objects.filter(tenant_id=tenant_id, workflow_id=ticket.workflow_id,
+            version_id=ticket.workflow_version_id, id=target_node_id).exclude(type='end').first()
+        if target_node is None:
+            raise CustomCommonException('请选择本工单工作流版本中除结束以外的有效节点')
+        if not TicketNode.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, node_id=node_id, is_active=True).exists():
+            raise CustomCommonException('请选择有效的当前处理节点')
+        old_node = TicketNode.objects.get(tenant_id=tenant_id, ticket_id=ticket_id, node_id=node_id)
+        previous_assignee_ids = (old_node.assignee or '').split(',')
+        if str(target_node_id) == str(node_id) and old_node.assignee_type == 'users':
+            ticket_node_service_ins.replace_node_assignee(tenant_id, ticket_id, operator_id, node_id, '', target_assignee_id)
+            ticket_user_service_ins.replace_user_assignee(tenant_id, ticket_id, operator_id, node_id, '', target_assignee_id)
+        else:
+            # Move only the selected branch; retain other active branches and rebuild their todo relations.
+            TicketNode.objects.filter(tenant_id=tenant_id, id=old_node.id).update(is_active=False)
+            TicketNode.objects.update_or_create(tenant_id=tenant_id, ticket_id=ticket_id, node_id=target_node.id,
+                defaults={'is_active': True, 'assignee_type': 'users', 'assignee': str(target_assignee_id),
+                    'all_assignee_result': {str(target_assignee_id): ''}, 'in_consult': False,
+                    'consult_from_id': None, 'consult_target_id': None, 'hook_status': None,
+                    'in_parallel': False, 'parallel_node_id': None, 'in_accept_wait': False})
+            active = TicketNode.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, is_active=True)
+            ticket_user_service_ins.update_ticket_user_by_all_next_node_result(tenant_id, ticket_id, operator_id, [], [
+                {'node_id': item.node_id, 'target_assignee_list': (item.assignee or '').split(',') if item.assignee_type == 'users' else []}
+                for item in active])
+        TicketRecord.objects.filter(tenant_id=tenant_id, id=ticket_id).update(act_state='on_going')
         # add flow history
         ticket_data = ticket_field_service_ins.get_ticket_all_field_value(tenant_id, ticket_id)
+        before = list(AccountUser.objects.filter(tenant_id=tenant_id, id__in=[key for key in previous_assignee_ids if key and old_node.assignee_type == 'users']).values_list('name', flat=True))
+        after = AccountUser.objects.get(tenant_id=tenant_id, id=target_assignee_id)
+        comment = f"强制指派：{old_node.node.name} → {target_node.name}；原处理人：{'、'.join(before)}；新处理人：{after.alias or after.name}；原因：{comment}"
+        ticket_data['_intervention'] = {'node_id': str(node_id), 'target_node_id': str(target_node.id), 'previous_assignee_ids': previous_assignee_ids, 'target_assignee_id': str(target_assignee_id)}
         ticket_flow_history_service_ins.add_ticket_flow_history(tenant_id, operator_id, ticket_id, 'force_forward', '', comment,'user', operator_id, node_id, ticket_data)
         # send notification
         from tasks import flow_notification_task
-        flow_notification_task.apply_async(args=[tenant_id, ticket_id, node_id], queue='loonflow')
+        transaction.on_commit(lambda: flow_notification_task.apply_async(args=[str(tenant_id), str(ticket_id), str(target_node.id)], queue='loonflow'))
         return True
 
     @classmethod
@@ -1344,7 +1483,7 @@ class TicketBaseService(BaseService):
         
         # send notification
         from tasks import flow_action_hook_task
-        flow_action_hook_task(tenant_id, ticket_id, "force_close")
+        transaction.on_commit(lambda: flow_action_hook_task.apply_async(args=[str(tenant_id), str(ticket_id), "force_close"], queue='loonflow'), robust=True)
         
         return True
     
@@ -1538,6 +1677,9 @@ class TicketBaseService(BaseService):
         """
         # todo: update ticket_node, update ticket_user, update ticket_flow_history, send notification
         ticket_record = ticket_base_service_ins.get_ticket_by_id(tenant_id, ticket_id)
+        if ticket_record.act_state == 'in_draft':
+            from service.workflow.workflow_lifecycle import require_enabled
+            require_enabled(tenant_id, ticket_record.workflow_id)
         workflow_id = ticket_record.workflow_id
         workflow_version_id = ticket_record.workflow_version_id
         node_id = request_data_dict.get('action_props', {}).get('node_id')
@@ -1576,12 +1718,19 @@ class TicketBaseService(BaseService):
                 update_field_list.append(field_key)
             elif field_permission == 'optional':
                 update_field_list.append(field_key)
-        if skip_fields_required_check:
+        visibility_values = dict(ticket_field_service_ins.get_ticket_all_field_value(tenant_id, ticket_id))
+        visibility_values.update(fields)
+        linked_hidden = hidden_linked_fields(
+            workflow_component_service_ins.get_workflow_custom_fields(tenant_id, workflow_id, workflow_version_id),
+            visibility_values, field_permissions)
+        required_field_list = [key for key in required_field_list if key not in linked_hidden]
+        update_field_list = [key for key in update_field_list if key not in linked_hidden]
+        if not skip_fields_required_check:
             for required_field in required_field_list:
                 if required_field in external_data_field_keys:
                     continue
                 if required_field not in fields.keys():
-                    raise CustomCommonException('field {} is required'.format(required_field))
+                    raise CustomCommonException('请填写“{}”'.format(next((field.get('component_name') or required_field for field in workflow_component_service_ins.get_workflow_custom_fields(tenant_id, workflow_id, workflow_version_id) if field.get('component_key') == required_field), required_field)))
 
 
 
@@ -1610,7 +1759,7 @@ class TicketBaseService(BaseService):
             if field_key in update_field_list:
                 for_update_field[field_key] = field_value
 
-        ticket_field_service_ins.update_ticket_fields(tenant_id, ticket_id, operator_id, workflow_id, workflow_version_id, for_update_field)
+        ticket_field_service_ins.update_ticket_fields(tenant_id, ticket_id, operator_id, workflow_id, workflow_version_id, for_update_field, required_fields=required_field_list if not skip_fields_required_check else ())
 
         # update TicketNode
         next_ticket_node_result_list  = []
@@ -1657,7 +1806,7 @@ class TicketBaseService(BaseService):
         from tasks import flow_notification_task
         for next_ticket_node_result0 in next_ticket_node_result_list:
             if not next_ticket_node_result0.get('keep_previous', False):
-                transaction.on_commit(lambda node_id=next_ticket_node_result0.get("id"): flow_notification_task.apply_async(args=[str(tenant_id), str(ticket_id), str(node_id)], queue='loonflow'))
+                transaction.on_commit(lambda node_id=next_ticket_node_result0["node_id"]: flow_notification_task.apply_async(args=[str(tenant_id), str(ticket_id), str(node_id)], queue='loonflow'))
 
         # flow hook
         for next_ticket_node_result in next_ticket_node_result_list:

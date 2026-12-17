@@ -48,8 +48,9 @@ class AppPermissionCheck(MiddlewareMixin):
                     user_info = self.jwt_permission_check(auth_header)
                 else:
                     user_info = self.resolve_user_from_authorization_header(auth_header)
-                if not request.META.get('HTTP_APPNAME'):
-                    request.META.update(dict(HTTP_APPNAME='loonflow'))
+                # JWT/PAT always acts as the authenticated user. A caller-supplied
+                # app name must not bypass menu authorization or impersonate a signed app.
+                request.META.update(dict(HTTP_APPNAME='loonflow'))
                 request.META.update(dict(HTTP_EMAIL=user_info.email))
                 request.META.update(dict(HTTP_USERID=str(user_info.id)))
                 request.META.update(dict(HTTP_TENANTID=str(user_info.tenant_id)))

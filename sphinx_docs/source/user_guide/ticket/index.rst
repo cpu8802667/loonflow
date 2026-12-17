@@ -7,3 +7,4 @@
    submit_ticket
    query_ticket
    handle_ticket
+   superadmin_edit

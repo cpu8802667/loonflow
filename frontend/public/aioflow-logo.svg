@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 64" role="img" aria-labelledby="brand-title" fill="none">
+  <title id="brand-title">aioflow</title><defs><linearGradient id="flow" x1="9" y1="52" x2="54" y2="10" gradientUnits="userSpaceOnUse"><stop stop-color="#2457E8"/><stop offset=".55" stop-color="#168BEE"/><stop offset="1" stop-color="#14D5DC"/></linearGradient></defs>
+  <path d="M9 49 27 13a6 6 0 0 1 10 0l18 36H43L32 26 21 49Z" fill="url(#flow)"/>
+  <path d="M13 39h18l7-8h13" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M30 45h11l7-7h7" stroke="#12C8DA" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="55" cy="38" r="3" fill="#12C8DA"/>
+  <circle cx="51" cy="31" r="2.5" fill="#168BEE"/>
+<text x="73" y="45" fill="#15233D" font-family="Segoe UI, Arial, sans-serif" font-size="39" font-weight="600" letter-spacing="-1.5">aioflow</text></svg>

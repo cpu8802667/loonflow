@@ -23,11 +23,13 @@ class AccountRoleService(BaseService):
         :return:
         """
         user_role_queryset = UserRole.objects.filter(role_id=role_id, tenant_id=tenant_id).all()
+        if not Role.objects.filter(id=role_id, tenant_id=tenant_id).exists():
+            raise CustomCommonException('角色不存在或不属于当前组织')
         role_user_id_list = [user_role.user_id for user_role in user_role_queryset]
         query_params = Q(id__in=role_user_id_list)
         if search_value:
             query_params &= Q(name__contains=search_value) | Q(alias__contains=search_value) | Q(email__contains=search_value)
-        user_info_queryset = User.objects.filter(query_params).all()
+        user_info_queryset = User.objects.filter(query_params, tenant_id=tenant_id).all()
         paginator = Paginator(user_info_queryset, per_page)
         try:
             user_info_result_paginator = paginator.page(page)
@@ -48,7 +50,7 @@ class AccountRoleService(BaseService):
         :param role_id:
         :return:
         """
-        role_user_queryset = UserRole.objects.filter(role_id=role_id, tenant_id=tenant_id).all()
+        role_user_queryset = UserRole.objects.filter(role_id=role_id, tenant_id=tenant_id, role__kind='ticket', role__tenant_id=tenant_id).all()
         return list(set([str(user_role.user_id) for user_role in role_user_queryset]))
 
     @classmethod
@@ -62,14 +64,14 @@ class AccountRoleService(BaseService):
         return True, Role.objects.filter(id=role_id, is_deleted=False).first()
 
     @classmethod
-    def get_role_detail(cls, role_id: int) -> dict:
+    def get_role_detail(cls, role_id: int, tenant_id=None) -> dict:
         """
         get role detail
         :param role_id:
         :return:
         """
         try:
-            role_obj = Role.objects.get(id=role_id)
+            role_obj = Role.objects.get(id=role_id, **({'tenant_id': tenant_id} if tenant_id else {}))
         except Role.DoesNotExist as e:
             raise CustomCommonException("role is not exist or has been deleted")
         except Exception:
@@ -78,7 +80,7 @@ class AccountRoleService(BaseService):
         return role_obj.get_dict()
 
     @classmethod
-    def get_role_list(cls, tenant_id: str, search_value: str, role_ids: str, page: int = 1, per_page: int = 10, simple:bool = False) -> dict:
+    def get_role_list(cls, tenant_id: str, search_value: str, role_ids: str, page: int = 1, per_page: int = 10, simple:bool = False, kind=None) -> dict:
         """
         get role list
         get role restful list by search params
@@ -88,6 +90,10 @@ class AccountRoleService(BaseService):
         :return:
         """
         query_params = Q(tenant_id=tenant_id)
+        if kind:
+            if kind not in ('menu', 'ticket'):
+                raise CustomCommonException('角色类型无效')
+            query_params &= Q(kind=kind)
         if search_value:
             query_params &= Q(name__contains=search_value) | Q(description__contains=search_value)
         if role_ids:
@@ -115,7 +121,7 @@ class AccountRoleService(BaseService):
                     paginator_info=dict(per_page=per_page, page=page, total=paginator.count))
 
     @classmethod
-    def add_role(cls, name: str, description: str, label: str, tenant_id: int, creator_id: int) -> str:
+    def add_role(cls, name: str, description: str, label: str, tenant_id: int, creator_id: int, kind='ticket', menu_permissions=None) -> str:
         """
         add role
         :param name:
@@ -125,7 +131,8 @@ class AccountRoleService(BaseService):
         :param creator_id:
         :return:
         """
-        role_obj = Role(name=name, description=description, label=label, tenant_id=tenant_id, creator_id=creator_id)
+        cls.validate_kind(kind, menu_permissions or [])
+        role_obj = Role(name=name, description=description, label=label, tenant_id=tenant_id, creator_id=creator_id, kind=kind, menu_permissions=menu_permissions or [])
         role_obj.save()
         return str(role_obj.id)
 
@@ -138,13 +145,18 @@ class AccountRoleService(BaseService):
         :param creator:
         :return:
         """
-        role_user_queryset = UserRole.objects.filter(role_id=role_id).all()
+        if not Role.objects.filter(tenant_id=tenant_id, id=role_id).exists():
+            raise CustomCommonException('角色不存在或不属于当前组织')
+        if User.objects.filter(tenant_id=tenant_id, id__in=user_id_list).count() != len(set(user_id_list)):
+            raise CustomCommonException('角色成员不属于当前组织')
+        role_user_queryset = UserRole.objects.filter(role_id=role_id, tenant_id=tenant_id).all()
         need_add_user_list = []
-        exist_user_id_list = [role_user.user_id for role_user in role_user_queryset]
+        exist_user_id_list = {str(role_user.user_id) for role_user in role_user_queryset}
         for user_id in user_id_list:
-            if user_id not in exist_user_id_list:
-                user_role_obj = UserRole(role_id=role_id, user_id=user_id, tenant_id=tenant_id)
+            if str(user_id) not in exist_user_id_list:
+                user_role_obj = UserRole(role_id=role_id, user_id=user_id, tenant_id=tenant_id, creator_id=creator)
                 need_add_user_list.append(user_role_obj)
+                exist_user_id_list.add(str(user_id))
         UserRole.objects.bulk_create(need_add_user_list)
         return True
 
@@ -157,12 +169,14 @@ class AccountRoleService(BaseService):
         :return:
         """
 
+        if not Role.objects.filter(tenant_id=tenant_id, id=role_id).exists():
+            raise CustomCommonException('角色不存在或不属于当前组织')
         role_user_queryset = UserRole.objects.filter(role_id=role_id,user_id__in=role_user_id_list, tenant_id=tenant_id).all()
         archive_service_ins.archive_record_list("UserRole", role_user_queryset, operator_id)
         return True
 
     @classmethod
-    def update_role(cls, tenant_id: str, role_id: str, name: str, description: str, label: dict) -> bool:
+    def update_role(cls, tenant_id: str, role_id: str, name: str, description: str, label: dict, kind=None, menu_permissions=None) -> bool:
         """
         update role record
         :param role_id:
@@ -172,12 +186,24 @@ class AccountRoleService(BaseService):
         :return:
         """
         try:
-            Role.objects.get(id=role_id)
+            existing = Role.objects.get(id=role_id, tenant_id=tenant_id)
         except Role.DoesNotExist as e:
             raise CustomCommonException("role is not exist or has been deleted")
-        role_queryset = Role.objects.filter(id=role_id)
-        role_queryset.update(name=name, description=description, label=label)
+        if kind and kind != existing.kind:
+            raise CustomCommonException('角色类型创建后不能修改，请新建相应类型角色')
+        values = existing.menu_permissions if menu_permissions is None else menu_permissions
+        cls.validate_kind(existing.kind, values)
+        role_queryset = Role.objects.filter(id=role_id, tenant_id=tenant_id)
+        role_queryset.update(name=name, description=description, label=label, menu_permissions=values)
         return True
+
+    @staticmethod
+    def validate_kind(kind, values):
+        from service.permission.menu_permission import CATALOG
+        if kind not in ('menu', 'ticket') or not isinstance(values, list) or any(not isinstance(key, str) or key not in CATALOG for key in values):
+            raise CustomCommonException('角色类型或菜单权限无效')
+        if kind == 'ticket' and values:
+            raise CustomCommonException('工单角色不能授予菜单权限')
 
     @classmethod
     def delete_role(cls, role_id: int, operator_id: str) -> bool:

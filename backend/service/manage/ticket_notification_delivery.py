@@ -8,6 +8,7 @@ from service.ticket.ticket_field_service import ticket_field_service_ins
 from service.common.common_service import common_service_ins
 from service.util.encrypt_service import encrypt_service_ins
 from service.manage.enterprise_notification import AppSender
+from service.manage.ticket_notification_template import build_wecom_ticket_text
 from service.exception.custom_common_exception import CustomCommonException
 
 logger = logging.getLogger('django')
@@ -17,27 +18,35 @@ class Fields(dict):
 
 
 def deliver_ticket_notification(tenant_id, ticket_id, target_node_id):
+    def skipped(reason):
+        logger.warning('Ticket notification skipped: ticket=%s target_node=%s reason=%s', ticket_id, target_node_id, reason)
+        return {'sent': 0, 'skipped_reason': reason}
+
     ticket = Record.objects.get(tenant_id=tenant_id, id=ticket_id)
     config = WorkflowNotification.objects.filter(tenant_id=tenant_id, workflow_id=ticket.workflow_id, version_id=ticket.workflow_version_id).first()
     if not config or not config.channels:
-        return {'sent': 0}
+        return skipped('no_notification_channels_for_ticket_version')
     # Existing callers pass the ticket-node record ID; also accept workflow-node ID.
     active = TicketNode.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, is_active=True)
     node = next((node for node in active if str(node.id) == str(target_node_id) or str(node.node_id) == str(target_node_id)), None)
-    if not node or node.assignee_type not in ('users', 'user'):
-        return {'sent': 0}
+    if not node:
+        return skipped('target_node_not_active_or_not_found')
+    if node.assignee_type not in ('users', 'user'):
+        return skipped('target_node_has_no_user_assignees')
     ids = [value for value in (node.assignee or '').split(',') if value]
     users = list(User.objects.filter(tenant_id=tenant_id, id__in=ids, is_active=True))
     if not users:
-        return {'sent': 0}
-    fields = Fields(ticket_field_service_ins.get_ticket_all_field_value(tenant_id, ticket_id))
+        return skipped('no_active_assignee_users')
+    channels = list(Notification.objects.filter(tenant_id=tenant_id, id__in=[value for value in config.channels.split(',') if value]))
+    # WeCom uses a built-in layout; old free-form templates must not leak raw fields.
+    fields = Fields(ticket_field_service_ins.get_ticket_all_field_value(tenant_id, ticket_id)) if any(c.type != 'wecom' for c in channels) else Fields()
     fields.setdefault('title', ticket.title)
-    title = (config.title_template or '{title}').format_map(fields)
-    content = (config.content_template or '您有一条待处理工单').format_map(fields)
+    title = (config.title_template or '{title}').format_map(fields) if any(c.type != 'wecom' for c in channels) else ticket.title
+    content = (config.content_template or '您有一条待处理工单').format_map(fields) if any(c.type != 'wecom' for c in channels) else ''
     # Keep within the smallest platform's text size limit without splitting UTF-8.
     text = (title + '\n' + content).encode('utf-8')[:1900].decode('utf-8', errors='ignore')
     errors, sent = [], 0
-    for channel in Notification.objects.filter(tenant_id=tenant_id, id__in=[value for value in config.channels.split(',') if value]):
+    for channel in channels:
         if channel.type != 'hook' and not channel.extra.get('enabled', False):
             continue
         try:
@@ -50,9 +59,13 @@ def deliver_ticket_notification(tenant_id, ticket_id, target_node_id):
                 sent += 1
             else:
                 sender = AppSender(channel)
+                channel_text = build_wecom_ticket_text(ticket, node) if channel.type == 'wecom' else text
                 for user in users:
                     try:
-                        sender.send(sender.recipient(user), text)
+                        if channel.type == 'wecom':
+                            sender.send(sender.recipient(user), channel_text, markdown=True)
+                        else:
+                            sender.send(sender.recipient(user), channel_text)
                         sent += 1
                     except CustomCommonException as exc:
                         errors.append(f'{channel.name}: {exc}')
@@ -62,4 +75,6 @@ def deliver_ticket_notification(tenant_id, ticket_id, target_node_id):
         # Do not retry successful deliveries or log credentials/provider request URLs.
         logger.error('Ticket notification partial failure: ticket=%s sent=%s failed=%s', ticket_id, sent, len(errors))
         raise CustomCommonException('；'.join(errors))
+    if not sent:
+        return skipped('no_matching_enabled_channels')
     return {'sent': sent}

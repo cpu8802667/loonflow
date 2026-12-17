@@ -216,6 +216,7 @@ function FormDesign(props: FormDesignProps) {
         };
 
         updateFormSchema(updatedFormSchema);
+        onSelectedComponentChange(newRow);
     };
 
     const removeComponentFromRow = (rowId: string, componentId: string) => {
@@ -451,7 +452,7 @@ function FormDesign(props: FormDesignProps) {
                     ...template.defaultProps.props,
                     optionsWithKeys: optionsWithKeys,
                 },
-                layout: { span: 6 }
+                layout: { span: template.type === 'inline_table' ? 12 : 6 }
             };
             updateFormSchema({
                 ...formSchemaDesignInfo,

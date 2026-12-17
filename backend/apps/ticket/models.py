@@ -97,6 +97,16 @@ class FlowHistory(BaseCommonModel):
     processor = models.CharField(_('processor'), max_length=50, default='', blank=True)
     node = models.ForeignKey(WorkflowNode, db_constraint=False, on_delete=models.DO_NOTHING, null=True)
     ticket_data = models.JSONField(_('ticket_data'), default=dict, blank=True)
+    display_overrides = models.JSONField(default=dict, blank=True)
+
+
+class SuperAdminEditAudit(BaseCommonModel):
+    ticket = models.ForeignKey(Record, db_constraint=False, on_delete=models.DO_NOTHING)
+    kind = models.CharField(max_length=30)
+    target_id = models.UUIDField(null=True)
+    reason = models.CharField(max_length=1000)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
 
 
 class CustomField(BaseCommonModel):
@@ -104,6 +114,8 @@ class CustomField(BaseCommonModel):
     ticket's custom field
     """
     FIELD_TYPE_CHOICE = [
+        ('inline_table', 'inline_table'),
+        ('sensitive', 'sensitive'),
         ('text', 'text'),
         ('number', 'number'),
         ('date', 'date'),
@@ -126,6 +138,7 @@ class CustomField(BaseCommonModel):
     datetime_value = models.DateTimeField('datetime_value', null=True)
     time_value = models.TimeField('time_value', null=True)
     rich_text_value = models.TextField('rich_text_value', null=True)  # for richtext
+    json_value = models.JSONField('json_value', null=True, blank=True)
 
 
 class User(BaseCommonModel):

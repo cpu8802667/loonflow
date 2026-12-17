@@ -13,6 +13,17 @@ class BaseView(View):
     base view for params validate
     """
     def dispatch(self, request, *args, **kwargs):
+        from service.permission.menu_permission import check_request, protect_account_changes, protect_tenant_targets
+        from service.exception.custom_common_exception import CustomCommonException
+        from django.core.exceptions import ValidationError
+        try:
+            check_request(request, type(self).__name__)
+            protect_tenant_targets(request, type(self).__name__, kwargs)
+            protect_account_changes(request, type(self).__name__, kwargs)
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), {})
+        except (ValidationError, ValueError, TypeError):
+            return api_response(-1, '请求参数格式无效', {})
         # Try to dispatch to the right method; if a method doesn't exist,
         # defer to the error handler. Also defer to the error handler if the
         # request method isn't on the approved list.

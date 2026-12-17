@@ -1,378 +1,68 @@
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
-import {
-    Alert,
-    Box,
-    Button,
-    FormControl,
-    IconButton,
-    InputLabel,
-    MenuItem,
-    Paper,
-    Select,
-    TextField,
-    Typography
-} from '@mui/material';
-import React, { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { v4 as uuidv4 } from 'uuid';
+import { Alert, Autocomplete, Box, Button, FormControlLabel, IconButton, MenuItem, Paper, Stack, Switch, TextField, Typography } from '@mui/material';
 import { IFormSchema } from '../../../types/workflow';
+import RemoteUserPicker from '../../commonComponents/RemoteUserPicker';
+import BranchOrganizationPicker from './BranchOrganizationPicker';
+import { Condition, ConditionField, ConditionGroup, conditionFields, freshRule, operators } from './branchConditionModel';
+export type { Condition, ConditionGroup } from './branchConditionModel';
 
-export interface ConditionGroup {
-    id: string;
-    conditions: Condition[];
+export function ConditionValueInput({ rule, field, onChange }: { rule: Condition; field?: ConditionField; onChange: (value: any) => void }) {
+  if (['is_empty', 'not_empty'].includes(rule.operator)) return null;
+  const ids = Array.isArray(rule.value) ? rule.value : rule.value ? [String(rule.value)] : [];
+  if (['creator', 'user'].includes(rule.fieldType)) return <RemoteUserPicker label="选择人员" ids={ids} onChange={onChange} />;
+  if (['creator_department', 'department', 'creator_role'].includes(rule.fieldType)) return <BranchOrganizationPicker kind={rule.fieldType === 'creator_role' ? 'role' : 'dept'} ids={ids} onChange={onChange} />;
+  if (field?.options?.length) {
+    const multiple = rule.fieldType === 'checkbox' || ['in', 'not_in'].includes(rule.operator);
+    return <Autocomplete<{ key: string; label: string }, boolean, false, false> multiple={multiple} size="small" options={field.options} getOptionLabel={option => option.label} isOptionEqualToValue={(a, b) => a.key === b.key}
+      value={multiple ? field.options.filter(o => ids.includes(o.key)) : field.options.find(o => o.key === rule.value) || null}
+      onChange={(_, value) => onChange(Array.isArray(value) ? value.map(o => o.key) : value?.key || '')} renderInput={params => <TextField {...params} label="选择比较选项" />} />;
+  }
+  const type = ({ number: 'number', date: 'date', time: 'time', datetime: 'datetime-local' } as Record<string, string>)[rule.fieldType] || 'text';
+  if (rule.operator === 'between') return <Stack direction="row" spacing={1}>
+    {[0, 1].map(index => <TextField key={index} fullWidth size="small" type={type} label={index === 0 ? '起点（包含）' : '终点（不包含）'} InputLabelProps={{ shrink: true }} inputProps={{ step: type === 'number' ? 'any' : undefined }}
+      value={Array.isArray(rule.value) ? rule.value[index] || '' : ''} onChange={e => { const value = Array.isArray(rule.value) ? [...rule.value] : ['', '']; value[index] = e.target.value; onChange(value); }} />)}
+  </Stack>;
+  const list = ['in', 'not_in'].includes(rule.operator);
+  return <TextField fullWidth size="small" label={list ? '比较值（每行一个）' : '比较值'} type={type} multiline={list} minRows={list ? 2 : undefined}
+    InputLabelProps={type !== 'text' ? { shrink: true } : undefined} inputProps={{ step: type === 'number' ? 'any' : undefined }}
+    value={Array.isArray(rule.value) ? rule.value.join('\n') : rule.value ?? ''} onChange={e => onChange(list ? e.target.value.split('\n') : e.target.value)} />;
 }
 
-export interface Condition {
-    id: string;
-    fieldType: 'text' | 'number' | 'select' | 'creator';
-    fieldName: string;
-    operator: string;
-    value: string;
+export default function ConditionExpressionEditor({ value, onChange, formSchema }: { value: ConditionGroup[] | string; onChange: (value: ConditionGroup[]) => void; formSchema: IFormSchema }) {
+  const groups = Array.isArray(value) ? value : [];
+  const fields = conditionFields(formSchema);
+  const update = (index: number, next: ConditionGroup) => onChange(groups.map((g, i) => i === index ? next : g));
+  return <Stack spacing={2}>
+    <Alert severity="info">选择判断对象、判断方式和比较值即可。条件组之间满足任意一组即可进入本分支。</Alert>
+    {!!value && !Array.isArray(value) && <Alert severity="warning">此分支使用旧表达式，请重新配置可视化条件后保存。</Alert>}
+    {groups.map((group, index) => <Paper key={group.id} variant="outlined" sx={{ p: 1.5 }}>
+      <Stack direction="row" alignItems="center" spacing={1} mb={2}>
+        <Typography sx={{ flex: 1 }}>{index ? '或者：' : ''}条件组 {index + 1}</Typography>
+        <TextField select size="small" label="组内关系" value={group.match || 'all'} onChange={e => update(index, { ...group, match: e.target.value as 'all' | 'any' })}><MenuItem value="all">全部满足（并且）</MenuItem><MenuItem value="any">任一满足（或者）</MenuItem></TextField>
+        <IconButton aria-label="删除条件组" onClick={() => onChange(groups.filter((_, i) => i !== index))}><DeleteIcon /></IconButton>
+      </Stack>
+      <Stack spacing={2}>{group.conditions.map((rule, rowIndex) => {
+        const field = fields.find(f => f.key === rule.fieldName);
+        const change = (partial: Partial<Condition>) => update(index, { ...group, conditions: group.conditions.map((r, i) => i === rowIndex ? { ...r, ...partial } : r) });
+        return <Box key={rule.id} sx={{ p: 1.5, bgcolor: 'grey.50', borderRadius: 1 }}>
+          <Stack direction="row" spacing={1} mb={1.5} alignItems="center">
+            <Autocomplete sx={{ flex: 1 }} size="small" options={fields} value={field || null} groupBy={f => ['creator', 'creator_department', 'creator_role'].includes(f.key) ? '申请人信息' : '表单字段'} getOptionLabel={f => f.label} isOptionEqualToValue={(a, b) => a.key === b.key}
+              onChange={(_, f) => change({ fieldName: f?.key || '', fieldType: f?.type || 'text', operator: operators(f?.type || 'text')[0][0], value: '' })}
+              renderInput={params => <TextField {...params} label="判断对象" error={!!rule.fieldName && !field} helperText={rule.fieldName && !field ? '该字段已删除，请重新选择' : undefined} />} />
+            <IconButton aria-label="删除条件" onClick={() => update(index, { ...group, conditions: group.conditions.filter((_, i) => i !== rowIndex) })}><DeleteIcon fontSize="small" /></IconButton>
+          </Stack>
+          <Stack spacing={1.5}><TextField select fullWidth size="small" label="判断方式" value={rule.operator} onChange={e => change({ operator: e.target.value, value: '' })}>
+            {operators(rule.fieldType).map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}</TextField>
+            <ConditionValueInput rule={rule} field={field} onChange={value => change({ value })} />
+            {rule.fieldType === 'creator_department' && <><TextField select size="small" label="部门归属" value={rule.departmentScope || 'primary'} onChange={e => change({ departmentScope: e.target.value })}><MenuItem value="primary">主部门</MenuItem><MenuItem value="all">任一任职部门</MenuItem></TextField>
+              <FormControlLabel control={<Switch checked={!!rule.includeChildren} onChange={e => change({ includeChildren: e.target.checked })} />} label="包含下级部门" /></>}
+          </Stack>
+        </Box>;
+      })}</Stack>
+      <Button startIcon={<AddIcon />} sx={{ mt: 1 }} disabled={group.conditions.length >= 30} onClick={() => update(index, { ...group, conditions: [...group.conditions, freshRule()] })}>添加条件</Button>
+    </Paper>)}
+    <Button variant="outlined" startIcon={<AddIcon />} disabled={groups.length >= 20} onClick={() => onChange([...groups, { id: uuidv4(), match: 'all', conditions: [freshRule()] }])}>{groups.length ? '添加另一组条件（或者）' : '添加条件组'}</Button>
+  </Stack>;
 }
-
-interface ConditionExpressionEditorProps {
-    value: ConditionGroup[] | string;
-    onChange: (value: ConditionGroup[]) => void;
-    formSchema: IFormSchema;
-}
-
-const ConditionExpressionEditor: React.FC<ConditionExpressionEditorProps> = ({
-    value,
-    onChange,
-    formSchema
-}) => {
-    const { t } = useTranslation();
-    const [conditionGroups, setConditionGroups] = useState<ConditionGroup[]>([]);
-
-    // 解析现有值（优先当作结构化的条件组数组）
-    useEffect(() => {
-        if (!value) {
-            setConditionGroups([]);
-            return;
-        }
-        try {
-            if (Array.isArray(value)) {
-                setConditionGroups(value as ConditionGroup[]);
-            } else {
-                setConditionGroups([]);
-            }
-        } catch (error) {
-            console.error('解析条件失败:', error);
-            setConditionGroups([]);
-        }
-    }, [value]);
-
-
-
-    // 返回结构化条件组（不做Python语法转换）
-    const emitConditionGroups = (groups: ConditionGroup[]) => {
-        onChange(groups);
-    };
-
-    // 添加条件组
-    const addConditionGroup = () => {
-        const newGroup: ConditionGroup = {
-            id: `group-${Date.now()}`,
-            conditions: [{
-                id: `condition-${Date.now()}`,
-                fieldType: 'text',
-                fieldName: '',
-                operator: '==',
-                value: ''
-            }]
-        };
-
-        const newGroups = [...conditionGroups, newGroup];
-        setConditionGroups(newGroups);
-        emitConditionGroups(newGroups);
-    };
-
-    // 删除条件组
-    const removeConditionGroup = (groupId: string) => {
-        const newGroups = conditionGroups.filter(group => group.id !== groupId);
-        setConditionGroups(newGroups);
-        emitConditionGroups(newGroups);
-    };
-
-    // 添加条件
-    const addCondition = (groupId: string) => {
-        const newGroups = conditionGroups.map(group => {
-            if (group.id === groupId) {
-                return {
-                    ...group,
-                    conditions: [...group.conditions, {
-                        id: `condition-${Date.now()}`,
-                        fieldType: 'text',
-                        fieldName: '',
-                        operator: '==',
-                        value: ''
-                    }]
-                };
-            }
-            return group;
-        });
-
-        setConditionGroups(newGroups as ConditionGroup[]);
-        emitConditionGroups(newGroups as ConditionGroup[]);
-    };
-
-    // 删除条件
-    const removeCondition = (groupId: string, conditionId: string) => {
-        const newGroups = conditionGroups.map(group => {
-            if (group.id === groupId) {
-                const newConditions = group.conditions.filter(condition => condition.id !== conditionId);
-                return { ...group, conditions: newConditions };
-            }
-            return group;
-        }).filter(group => group.conditions.length > 0);
-
-        setConditionGroups(newGroups);
-        emitConditionGroups(newGroups);
-    };
-
-    // 更新条件
-    const updateCondition = (groupId: string, conditionId: string, field: keyof Condition, value: string) => {
-        const newGroups = conditionGroups.map(group => {
-            if (group.id === groupId) {
-                return {
-                    ...group,
-                    conditions: group.conditions.map(condition => {
-                        if (condition.id === conditionId) {
-                            const updatedCondition = { ...condition, [field]: value };
-                            // 如果更新的是字段名，需要重置操作符
-                            if (field === 'fieldName') {
-                                console.log('-----------------value', value);
-                                const fieldType = getFieldType(value);
-                                const operatorOptions = getOperatorOptions(fieldType);
-                                updatedCondition.operator = operatorOptions[0]?.value || '==';
-                                // 同步更新条件内的字段类型，避免始终为 'text'
-                                updatedCondition.fieldType = fieldType;
-                                console.log('-----------------fieldType', fieldType);
-                                console.log('-----------------operatorOptions', operatorOptions);
-                                console.log('-----------------updatedCondition', updatedCondition);
-                            }
-                            return updatedCondition;
-                        }
-                        return condition;
-                    })
-                };
-            }
-            return group;
-        });
-
-        setConditionGroups(newGroups);
-        emitConditionGroups(newGroups);
-    };
-
-    // 获取字段类型
-    const getFieldType = (fieldName: string): 'text' | 'number' | 'select' => {
-        if (fieldName === 'creator') return 'text';
-
-        // 在row的children中查找字段
-        let field = null;
-        if (formSchema.componentInfoList) {
-            for (const row of formSchema.componentInfoList) {
-                if (row.type === 'row' && row.children) {
-                    field = row.children.find((f: any) => f.componentKey === fieldName);
-                    if (field) break;
-                } else if (row.componentKey === fieldName) {
-                    field = row;
-                    break;
-                }
-            }
-        }
-        console.log('-----------------field', field);
-        if (!field) return 'text';
-
-        switch (field.type) {
-            case 'number':
-                return 'number';
-            case 'select':
-            case 'radio':
-            case 'checkbox':
-            case 'user':
-            case 'department':
-            default:
-                return 'text';
-        }
-    };
-
-    // 获取操作符选项
-    const getOperatorOptions = (fieldType: 'text' | 'number' | 'select') => {
-        switch (fieldType) {
-            case 'text':
-                return [
-                    { value: '==', label: t('workflow.propertyPanelLabel.equals') },
-                    { value: '!=', label: t('workflow.propertyPanelLabel.notEquals') },
-                    { value: 'contains', label: t('workflow.propertyPanelLabel.contains') },
-                    { value: 'not_contains', label: t('workflow.propertyPanelLabel.notContains') }
-                ];
-            case 'number':
-                return [
-                    { value: '==', label: t('workflow.propertyPanelLabel.equals') },
-                    { value: '!=', label: t('workflow.propertyPanelLabel.notEquals') },
-                    { value: '>', label: t('workflow.propertyPanelLabel.greaterThan') },
-                    { value: '>=', label: t('workflow.propertyPanelLabel.greaterThanOrEqual') },
-                    { value: '<', label: t('workflow.propertyPanelLabel.lessThan') },
-                    { value: '<=', label: t('workflow.propertyPanelLabel.lessThanOrEqual') }
-                ];
-            case 'select':
-                return [
-                    { value: '==', label: t('workflow.propertyPanelLabel.selected') },
-                    { value: '!=', label: t('workflow.propertyPanelLabel.notSelected') }
-                ];
-            default:
-                return [];
-        }
-    };
-
-    // 获取字段选项
-    const getFieldOptions = () => {
-        const options: { value: string; label: string }[] = [];
-
-        if (formSchema.componentInfoList) {
-            formSchema.componentInfoList.forEach((row: any) => {
-                if (row.type === 'row' && row.children) {
-                    // only support number for now
-                    row.children.forEach((field: any) => {
-                        if (['number'].includes(field.type)) {
-                            options.push({
-                                value: field.componentKey,
-                                label: field.componentName || field.componentKey
-                            });
-                        }
-                    });
-                }
-            });
-        }
-
-        return options;
-    };
-
-    return (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                {t('workflow.propertyPanelLabel.conditionExpression')}
-            </Typography>
-
-            {conditionGroups.map((group, groupIndex) => (
-                <React.Fragment key={group.id}>
-                    {groupIndex > 0 && (
-                        <Box sx={{ display: 'flex', justifyContent: 'center', my: 1 }}>
-                            <Typography variant="body2" color="primary" sx={{ fontWeight: 'bold' }}>
-                                {t('common.or')}
-                            </Typography>
-                        </Box>
-                    )}
-                    <Paper sx={{ p: 2, border: '1px solid #e0e0e0' }}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                            <Typography variant="subtitle2">
-                                {t('workflow.propertyPanelLabel.conditionGroup')} {groupIndex + 1}
-                            </Typography>
-                            <IconButton
-                                size="small"
-                                onClick={() => removeConditionGroup(group.id)}
-                                color="error"
-                            >
-                                <DeleteIcon />
-                            </IconButton>
-                        </Box>
-
-                        {group.conditions.map((condition, conditionIndex) => {
-                            const fieldType = getFieldType(condition.fieldName);
-                            const operatorOptions = getOperatorOptions(fieldType);
-                            console.log('-----------------fieldType', fieldType);
-                            console.log('-----------------operatorOptions', operatorOptions);
-                            return (
-                                <React.Fragment key={condition.id}>
-                                    {conditionIndex > 0 && (
-                                        <Box sx={{ display: 'flex', justifyContent: 'center', my: 1 }}>
-                                            <Typography variant="body2" color="secondary" sx={{ fontWeight: 'bold' }}>
-                                                {t('common.and')}
-                                            </Typography>
-                                        </Box>
-                                    )}
-                                    <Box sx={{ display: 'flex', gap: 1, mb: 2, alignItems: 'center' }}>
-                                        {/* 字段选择 */}
-                                        <FormControl size="small" sx={{ minWidth: 120 }}>
-                                            <InputLabel>{t('workflow.propertyPanelLabel.field')}</InputLabel>
-                                            <Select
-                                                value={condition.fieldName}
-                                                onChange={(e) => updateCondition(group.id, condition.id, 'fieldName', e.target.value)}
-                                                label={t('workflow.propertyPanelLabel.field')}
-                                            >
-                                                {getFieldOptions().map(option => (
-                                                    <MenuItem key={option.value} value={option.value}>
-                                                        {option.label}
-                                                    </MenuItem>
-                                                ))}
-                                            </Select>
-                                        </FormControl>
-
-                                        {/* 操作符选择 */}
-                                        <FormControl size="small" sx={{ minWidth: 100 }}>
-                                            <InputLabel>{t('workflow.propertyPanelLabel.operator')}</InputLabel>
-                                            <Select
-                                                value={condition.operator}
-                                                onChange={(e) => updateCondition(group.id, condition.id, 'operator', e.target.value)}
-                                                label={t('workflow.propertyPanelLabel.operator')}
-                                            >
-                                                {operatorOptions.map(option => (
-                                                    <MenuItem key={option.value} value={option.value}>
-                                                        {option.label}
-                                                    </MenuItem>
-                                                ))}
-                                            </Select>
-                                        </FormControl>
-
-
-                                        <TextField
-                                            size="small"
-                                            type="number"
-                                            value={condition.value}
-                                            onChange={(e) => updateCondition(group.id, condition.id, 'value', e.target.value)}
-                                            placeholder={t('workflow.propertyPanelLabel.inputValue')}
-                                            sx={{ minWidth: 120 }}
-                                        />
-
-                                        {/* 删除条件按钮 */}
-                                        <IconButton
-                                            size="small"
-                                            onClick={() => removeCondition(group.id, condition.id)}
-                                            color="error"
-                                        >
-                                            <DeleteIcon />
-                                        </IconButton>
-                                    </Box>
-                                </React.Fragment>
-                            );
-                        })}
-
-                        <Button
-                            size="small"
-                            startIcon={<AddIcon />}
-                            onClick={() => addCondition(group.id)}
-                            variant="outlined"
-                        >
-                            {t('workflow.propertyPanelLabel.addCondition')}
-                        </Button>
-                        <Alert severity="info"> only support number for now</Alert>
-                    </Paper>
-                </React.Fragment>
-            ))}
-
-            <Button
-                startIcon={<AddIcon />}
-                onClick={addConditionGroup}
-                variant="outlined"
-                fullWidth
-            >
-                {t('workflow.propertyPanelLabel.addConditionGroup')}
-
-            </Button>
-
-        </Box>
-    );
-};
-
-export default ConditionExpressionEditor;

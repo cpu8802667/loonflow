@@ -4,6 +4,7 @@ export interface ILayout {
 }
 
 export interface IExtendedProps {
+    columns?: import('../components/formFields/InlineTableField').InlineColumn[];
     allowNegative?: boolean;
     allowDecimal?: boolean;
     fixedPrecision?: boolean;
@@ -41,7 +42,7 @@ export interface IFormField {
 
 export interface ComponentTemplate {
     // type must be snake_case
-    type: 'text' | 'textarea' | 'number' | 'select' | 'radio' | 'checkbox' | 'time' | 'date' | 'datetime' | 'user' | 'department' | 'file' | 'link' | 'richtext' | 'externaldata' | 'creator_info' | 'created_at' | 'act_state' | 'workflow_info' | 'current_assignee_infos' | 'title' | 'ticket_node_infos';
+    type: 'text' | 'textarea' | 'number' | 'select' | 'radio' | 'checkbox' | 'time' | 'date' | 'datetime' | 'user' | 'department' | 'file' | 'link' | 'richtext' | 'externaldata' | 'sensitive' | 'inline_table' | 'creator_info' | 'created_at' | 'act_state' | 'workflow_info' | 'current_assignee_infos' | 'title' | 'ticket_node_infos';
     componentName: string;
     icon: React.ReactNode;
     defaultProps: Partial<IFormField>;

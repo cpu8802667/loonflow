@@ -1,6 +1,7 @@
+import { PlayArrow, Stop } from '@mui/icons-material';
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
-  Paper, Step, StepButton, StepConnector, Stepper, Typography } from '@mui/material';
+  Paper, Step, StepButton, Stepper, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { getTicketProgress } from '../../../../services/ticket';
 import { ITicketProgressStep } from '../../../../types/ticket';
@@ -44,15 +45,17 @@ export default function TicketProgress({ ticketId, refreshToken, initialSteps }:
         : error ? <Alert severity="warning" action={<Button onClick={() => setRetry(value => value + 1)}>{t('ticket.progress.retry')}</Button>}>{t('ticket.progress.error')}</Alert>
         : <Box sx={{ overflowX: 'auto', overflowY: 'hidden', py: 1, px: 0.5 }}>
           <Stepper nonLinear alternativeLabel activeStep={-1}
-            connector={<StepConnector sx={{ top: 11, left: 'calc(-50% + 11px)', right: 'calc(50% + 11px)',
-              '& .MuiStepConnector-line': { borderTopWidth: 2 } }} />}
-            sx={{ width: '100%', minWidth: steps.length * 144, alignItems: 'flex-start' }}>
+            connector={null}
+            sx={{ width: '100%', minWidth: steps.length * 144, alignItems: 'flex-start', justifyContent: 'space-between', position: 'relative' }}>
+            {steps.length > 1 && <Box aria-hidden="true" sx={{ position: 'absolute', top: 11, left: 72, right: 72, display: 'flex' }}>
+              {steps.slice(1).map((step, index) => <Box key={step.id} sx={{ flex: 1, borderTop: '2px solid', borderColor: step.status !== 'pending' && steps[index].status !== 'pending' ? '#1976d2' : '#bdbdbd' }} />)}
+            </Box>}
             {steps.map((step, index) => {
               const blue = step.status !== 'pending';
               const connected = blue && index > 0 && steps[index - 1].status !== 'pending';
               return (
                 <Step key={step.id} active={step.status === 'current'} completed={step.status === 'visited'}
-                  sx={{ minWidth: 144, flex: '1 0 144px', px: 0,
+                  sx={{ minWidth: 144, flex: '0 0 144px', px: 0,
                     '& .MuiStepConnector-line': { borderColor: connected ? '#1976d2' : '#bdbdbd' },
                     '& .MuiStepLabel-label.MuiStepLabel-alternativeLabel': { mt: 1 } }}>
                   <StepButton onClick={() => setSelectedId(step.id)} aria-current={step.status === 'current' ? 'step' : undefined}
@@ -61,7 +64,11 @@ export default function TicketProgress({ ticketId, refreshToken, initialSteps }:
                     icon={<Box data-testid={`progress-circle-${step.id}`} sx={{ width: 22, height: 22,
                       boxSizing: 'border-box', borderRadius: '50%', border: '2px solid',
                       borderColor: blue ? '#1976d2' : '#bdbdbd', bgcolor: 'background.paper',
-                      boxShadow: step.status === 'current' ? '0 0 0 3px rgba(25, 118, 210, 0.15)' : 'none' }} />}>
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      boxShadow: step.status === 'current' ? '0 0 0 3px rgba(25, 118, 210, 0.15)' : 'none' }}>
+                      {step.nodeType === 'start' && <PlayArrow sx={{ fontSize: 16, color: blue ? '#1976d2' : '#bdbdbd' }} />}
+                      {step.nodeType === 'end' && <Stop sx={{ fontSize: 12, color: blue ? '#1976d2' : '#bdbdbd' }} />}
+                    </Box>}>
                     <Typography variant="body2" sx={{ color: blue ? '#1976d2' : 'text.secondary',
                       fontWeight: step.status === 'current' ? 700 : 400, px: 1,
                       whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{step.name}</Typography>

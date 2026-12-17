@@ -64,7 +64,7 @@ class TicketFlowHistoryService(BaseService):
             ticket_history_result_paginator = paginator.page(paginator.num_pages)
         ticket_flow_history_object_format_list = []
         for ticket_flow_history in ticket_history_result_paginator:
-            node_info = dict(id=str(ticket_flow_history.node.id), name=ticket_flow_history.node.name)
+            node_info = dict(id=str(ticket_flow_history.node.id), name=ticket_flow_history.node.name) if ticket_flow_history.node else {}
             action_name= ''
             if ticket_flow_history.action:
                 action_name = ticket_flow_history.action.name
@@ -81,12 +81,19 @@ class TicketFlowHistoryService(BaseService):
                 user_info = account_user_service_ins.get_user_by_user_id(tenant_id, ticket_flow_history.processor)
                 processor_info.update(processor_alias=user_info.alias, processor_name=user_info.name, processor_email=user_info.email,
                                         participant_phone=user_info.phone)
+            overrides = ticket_flow_history.display_overrides or {}
+            if overrides.get('processor_id'):
+                person = account_user_service_ins.get_user_by_user_id(tenant_id, overrides['processor_id'])
+                processor_info = dict(processor_type='user', processor=str(person.id), processor_name=person.name,
+                    processor_alias=person.alias, processor_email=person.email, processor_phone=person.phone)
+            from service.ticket.superadmin_edit import history_revision
             ticket_flow_history_restful = dict(id=str(ticket_flow_history.id), ticket_id=str(ticket_id),
                                                node_info=node_info, processor_info=processor_info,
                                                comment=ticket_flow_history.comment,
                                                action_type=ticket_flow_history.action_type,
-                                               action_name=action_name,
-                                               created_at=ticket_flow_history.created_at.strftime('%Y-%m-%d %H:%M:%S %z'))
+                                               action_name=overrides.get('action_name', action_name),
+                                               revision=history_revision(ticket_flow_history),
+                                               created_at=overrides.get('operation_time', ticket_flow_history.created_at.strftime('%Y-%m-%d %H:%M:%S %z')))
             if include_ticket_data:
                 ticket_flow_history_restful.update(ticket_data=ticket_flow_history.ticket_data)
             ticket_flow_history_object_format_list.append(ticket_flow_history_restful)

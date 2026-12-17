@@ -49,7 +49,7 @@ export default function Workbench() {
     </Card>
     {activeWorkflow || ticketId ? <TicketDetail key={ticketId || activeWorkflow}
       workflowId={ticketId ? undefined : activeWorkflow} ticketId={ticketId || undefined} refreshToken={refreshToken}
-      onTicketHandledChange={(id, actionType) => { if (ticketId && actionType && !['add_comment', 'save_draft'].includes(actionType)) { navigate('/ticket/duty'); return; } if (actionType !== 'save_draft') showMessage(ticketId ? t('ticket.ticketHandled') : t('ticket.ticketCreated'), 'success'); setTicketId(id); setRefreshToken(value => value + 1); }} />
+      onTicketHandledChange={(id, actionType) => { if (!['add_comment', 'save_draft'].includes(actionType || '')) { navigate('/ticket/duty'); return; } if (actionType !== 'save_draft') showMessage(ticketId ? t('ticket.ticketHandled') : t('ticket.ticketCreated'), 'success'); setTicketId(id); setRefreshToken(value => value + 1); }} />
       : <Box sx={{ textAlign: 'center', py: 8, border: '1px dashed', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
         <Typography variant="h6" sx={{ mb: 1 }}>开始填写新工单</Typography>
         <Typography color="text.secondary">选择上方工作流并点击“新建工单”，表单将在这里展开。</Typography>

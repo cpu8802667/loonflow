@@ -1,7 +1,7 @@
 import { IRoleResEntity } from '@/types/role';
 import { Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
 import GroupIcon from '@mui/icons-material/Group';
-import { Box, Button, Card, CardHeader, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
+import { Alert, Box, Button, Card, CardHeader, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Tab, Tabs, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
 import Grid from '@mui/material/Grid2';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +16,7 @@ import RoleMember from './RoleMember';
 export function Role() {
     const { t } = useTranslation();
     const [roleDatas, setRoleDatas] = useState<IRoleResEntity[]>([]);
+    const [roleKind, setRoleKind] = useState<'menu' | 'ticket'>('menu');
     const [roleLoading, setRoleLoading] = useState<boolean>(false);
     const [searchKey, setSearchKey] = useState<string>('');
     const [page, setPage] = useState<number>(0);
@@ -33,7 +34,8 @@ export function Role() {
     const fetchRoleList = useCallback(async () => {
         try {
             setRoleLoading(true);
-            const res = await getRoleList(searchKey, page, perPage);
+            const res = await getRoleList(searchKey, page, perPage, roleKind);
+            if (res.code !== 0) throw new Error(res.msg);
             setRoleDatas(res.data.roleList);
             setTotal(res.data.total)
         } catch (error: any) {
@@ -41,7 +43,7 @@ export function Role() {
         } finally {
             setRoleLoading(false);
         }
-    }, [searchKey, page, perPage, showMessage]);
+    }, [searchKey, page, perPage, showMessage, roleKind]);
 
     useEffect(() => {
         fetchRoleList();
@@ -49,10 +51,13 @@ export function Role() {
 
     const handleConfirmDelete = async () => {
         try {
-            await deleteRole(deleteRoleId);
+            const result = await deleteRole(deleteRoleId);
+            if (result.code !== 0) throw new Error(result.msg);
             showMessage(t('common.deleteSuccess'), 'success');
             setOpenDeleteConfirm(false);
             setDeleteRoleId('');
+            fetchRoleList();
+            window.dispatchEvent(new Event('menu-permissions-changed'));
         } catch (error: any) {
             showMessage(error.message, 'error');
         }
@@ -61,6 +66,8 @@ export function Role() {
     const closeDialog = () => {
         setOpenRole(false);
         setOpenedRoleId('');
+        fetchRoleList();
+        window.dispatchEvent(new Event('menu-permissions-changed'));
     }
     const handleOpenRole = (RoleId: string) => {
         setOpenedRoleId(RoleId)
@@ -80,9 +87,15 @@ export function Role() {
     return (
         <Card>
             <CardHeader title={t('role.roleList')} />
+            <Tabs value={roleKind} onChange={(_, value) => { setRoleKind(value); setPage(0); setSearchKey(''); }} sx={{ mx: 2 }}>
+                <Tab value="menu" label="菜单角色" /><Tab value="ticket" label="工单角色" />
+            </Tabs>
+            <Alert severity="info" sx={{ m: 2 }}>{roleKind === 'menu'
+                ? '菜单角色控制可使用的菜单与操作；工单查看和干预的数据范围仍由工作流授权决定。普通用户无需角色即可申请、处理和查看自己相关的工单。'
+                : '工单角色用于审批节点和工作流数据范围授权，不授予菜单或系统操作权限。'}</Alert>
             <Grid container spacing={4} justifyContent="left" alignItems="center" sx={{ 'marginLeft': '10px' }}>
                 <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                    <TextField fullWidth label={t('common.searchWithKeyword')} onChange={(e) => setSearchKey(e.target.value)} />
+                    <TextField fullWidth value={searchKey} label={t('common.searchWithKeyword')} onChange={(e) => { setSearchKey(e.target.value); setPage(0); }} />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                     <Button variant="outlined" size={'large'} sx={{ width: '150px' }} onClick={() => setOpenRole(true)}>{t('common.new')}</Button>
@@ -128,12 +141,12 @@ export function Role() {
                     setPerPage(parseInt(e.target.value, 10))
                 }}
             />
-            <RoleDialog open={openRole} roleId={openedRoleId} onClose={() => closeDialog()} />
+            <RoleDialog open={openRole} roleId={openedRoleId} kind={roleKind} onClose={() => closeDialog()} />
             <RoleMember
                 open={openRoleMember}
                 roleId={selectedRoleId}
                 roleName={selectedRoleName}
-                onClose={() => setOpenRoleMember(false)}
+                onClose={() => { setOpenRoleMember(false); window.dispatchEvent(new Event('menu-permissions-changed')); }}
             />
             <Dialog open={openDeleteConfirm} onClose={() => setOpenDeleteConfirm(false)}>
                 <DialogTitle>{t('common.confirm')}</DialogTitle>

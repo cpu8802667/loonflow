@@ -1,4 +1,4 @@
-import { Alert, Box, Drawer, Snackbar } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, Snackbar } from '@mui/material';
 import {
     addEdge,
     Background,
@@ -32,7 +32,7 @@ import { CustomNode } from './CustomNode';
 import NodePanel from './NodePanel';
 import PropertyPanel from './PropertyPanel';
 import Toolbar from './Toolbar';
-import { getLayoutedNodes } from './dagreLayout';
+import { getLayoutedGraph } from './dagreLayout';
 import { routeWorkflowEdges } from './edgeRouting';
 
 // edge definition, move to the outside of the component to avoid re-creation
@@ -161,6 +161,7 @@ function WorkflowProcess({
     edgesRef.current = edges;
     const [selectedElement, setSelectedElement] = useState<Node | Edge | null>(null);
     const [propertyPanelOpen, setPropertyPanelOpen] = useState(false);
+    const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
     const [snackbarOpen, setSnackbarOpen] = useState(false);
     const [snackbarMessage] = useState('');
     const [snackbarSeverity] = useState<'error' | 'warning' | 'info' | 'success'>('error');
@@ -182,6 +183,8 @@ function WorkflowProcess({
         { nodes: initialNodes, edges: initialEdges }
     ]);
     const [historyIndex, setHistoryIndex] = useState(0);
+    const historyRef = useRef(history);
+    const historyIndexRef = useRef(0);
 
     useEffect(() => {
         setCurrentFormSchema(formSchema);
@@ -218,22 +221,21 @@ function WorkflowProcess({
     }, [selectedNodeIds, setNodes]);
 
 
-    // save history
+    // Advance refs synchronously so multiple edits in one event remain undoable.
     const saveToHistory = useCallback((newNodes: Node[], newEdges: Edge[]) => {
-        const newHistoryEntry = { nodes: newNodes, edges: newEdges };
-        setHistory(prev => {
-            // remove the history after the current position
-            const newHistory = prev.slice(0, historyIndex + 1);
-            // add the new history
-            newHistory.push(newHistoryEntry);
-            // limit the history length, avoid memory leak
-            if (newHistory.length > 50) {
-                newHistory.shift();
-            }
-            return newHistory;
+        const entry = { nodes: newNodes, edges: newEdges };
+        const current = historyRef.current[historyIndexRef.current];
+        const signature = (graph: typeof entry) => JSON.stringify({
+            nodes: graph.nodes.map(({ selected, dragging, measured, ...node }) => node),
+            edges: graph.edges.map(({ selected, ...edge }) => edge),
         });
-        setHistoryIndex(prev => prev + 1);
-    }, [historyIndex]);
+        if (current && signature(current) === signature(entry)) return;
+        const next = [...historyRef.current.slice(0, historyIndexRef.current + 1), entry].slice(-50);
+        historyRef.current = next;
+        historyIndexRef.current = next.length - 1;
+        setHistory(next);
+        setHistoryIndex(next.length - 1);
+    }, []);
 
     // notify the parent component of the data change
     const notifyParentChange = useCallback((newNodes: Node[], newEdges: Edge[]) => {
@@ -262,18 +264,18 @@ function WorkflowProcess({
         onNodesChangeBase(processedChanges);
         // delay the notification to the parent component, avoid frequent updates
         setTimeout(() => {
-            notifyParentChange(nodes, edges);
+            notifyParentChange(nodesRef.current, edgesRef.current);
         }, 100);
-    }, [onNodesChangeBase, nodes, edges, notifyParentChange, simpleViewMode]);
+    }, [onNodesChangeBase, notifyParentChange, simpleViewMode]);
 
     // custom edge change handling, add the logic to notify the parent component
     const onEdgesChange = useCallback((changes: EdgeChange[]) => {
         onEdgesChangeBase(changes);
         // delay the notification to the parent component, avoid frequent updates
         setTimeout(() => {
-            notifyParentChange(nodes, edges);
+            notifyParentChange(nodesRef.current, edgesRef.current);
         }, 100);
-    }, [onEdgesChangeBase, nodes, edges, notifyParentChange]);
+    }, [onEdgesChangeBase, notifyParentChange]);
 
 
 
@@ -592,17 +594,25 @@ function WorkflowProcess({
 
     // toolbar operations
     const handleClear = useCallback(() => {
-        setNodes([]);
-        setEdges([]);
+        if (nodesRef.current.length || edgesRef.current.length) setClearConfirmOpen(true);
+    }, []);
+
+    const confirmClear = useCallback(() => {
+        // Capture the latest positions, including drags since the last edit.
+        saveToHistory(nodesRef.current, edgesRef.current);
+        commitGraph([], []);
+        setClearConfirmOpen(false);
         setSelectedElement(null);
         setPropertyPanelOpen(false);
-        notifyParentChange([], []);
-    }, [setNodes, setEdges, notifyParentChange]);
+    }, [commitGraph, saveToHistory]);
 
     const handleUndo = useCallback(() => {
         if (historyIndex > 0) {
             const newIndex = historyIndex - 1;
             const historyEntry = history[newIndex];
+            nodesRef.current = historyEntry.nodes;
+            edgesRef.current = historyEntry.edges;
+            historyIndexRef.current = newIndex;
             setNodes(historyEntry.nodes);
             setEdges(historyEntry.edges);
             setHistoryIndex(newIndex);
@@ -616,6 +626,9 @@ function WorkflowProcess({
         if (historyIndex < history.length - 1) {
             const newIndex = historyIndex + 1;
             const historyEntry = history[newIndex];
+            nodesRef.current = historyEntry.nodes;
+            edgesRef.current = historyEntry.edges;
+            historyIndexRef.current = newIndex;
             setNodes(historyEntry.nodes);
             setEdges(historyEntry.edges);
             setHistoryIndex(newIndex);
@@ -639,19 +652,16 @@ function WorkflowProcess({
     }, [selectedElement, commitGraph]);
 
     const handleAutoLayout = useCallback(() => {
-        if (nodes.length === 0) {
-            return;
-        }
-        const layouted = getLayoutedNodes(nodes, edges);
-        setNodes(layouted);
-        saveToHistory(layouted, edges);
-        notifyParentChange(layouted, edges);
+        if (!nodesRef.current.length) return;
+        saveToHistory(nodesRef.current, edgesRef.current);
+        const layouted = getLayoutedGraph(nodesRef.current, edgesRef.current);
+        commitGraph(layouted.nodes, layouted.edges);
         setSelectedElement(null);
         setPropertyPanelOpen(false);
         requestAnimationFrame(() => {
             reactFlowInstanceRef.current?.fitView({ padding: 0.2, duration: 200 });
         });
-    }, [nodes, edges, setNodes, saveToHistory, notifyParentChange]);
+    }, [commitGraph, saveToHistory]);
 
     const handleCopy = useCallback(() => {
         if (selectedElement) {
@@ -704,11 +714,13 @@ function WorkflowProcess({
     const propertyPanelComponent = useMemo(() => (
         <PropertyPanel
             element={selectedElement}
+            nodes={nodes}
+            edges={edges}
             formSchema={currentFormSchema}
             onUpdateNodeProperties={onUpdateNodeProperties}
             onUpdateEdgeProperties={onUpdateEdgeProperties}
         />
-    ), [currentFormSchema, onUpdateNodeProperties, onUpdateEdgeProperties, selectedElement]);
+    ), [currentFormSchema, onUpdateNodeProperties, onUpdateEdgeProperties, selectedElement, nodes, edges]);
 
 
     return (
@@ -758,6 +770,8 @@ function WorkflowProcess({
                             nodesDraggable={!simpleViewMode}
                             nodesConnectable={!simpleViewMode}
                             edgesReconnectable={!simpleViewMode}
+                            reconnectRadius={4}
+                            connectionRadius={24}
                             deleteKeyCode={simpleViewMode ? null : 'Backspace'}
                             nodeTypes={nodeTypes}
                             edgeTypes={edgeTypes}
@@ -834,7 +848,7 @@ function WorkflowProcess({
                     onClose={() => setPropertyPanelOpen(false)}
                     sx={{
                         '& .MuiDrawer-paper': {
-                            width: 450,
+                            width: { xs: '100vw', sm: 560 },
                             boxSizing: 'border-box',
                         },
                     }}
@@ -843,6 +857,16 @@ function WorkflowProcess({
                 </Drawer> : null}
             </Box>
 
+            <Dialog open={clearConfirmOpen} onClose={() => setClearConfirmOpen(false)} maxWidth="xs" fullWidth>
+                <DialogTitle>确认清空画布？</DialogTitle>
+                <DialogContent>
+                    <Alert severity="warning">将移除当前画布中的 {nodes.length} 个节点和 {edges.length} 条连线。确认清空后，可以通过工具栏“撤销”恢复。</Alert>
+                </DialogContent>
+                <DialogActions>
+                    <Button autoFocus onClick={() => setClearConfirmOpen(false)}>取消</Button>
+                    <Button color="error" variant="contained" onClick={confirmClear}>确认清空</Button>
+                </DialogActions>
+            </Dialog>
             {/* snackbar for message */}
             <Snackbar
                 open={snackbarOpen}

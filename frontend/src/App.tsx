@@ -1,6 +1,8 @@
 import MailSettingsPage from './components/Setting/Mail';
 import { ReactNode, useEffect } from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { getMyMenuPermissions } from './services/menuPermission';
+import { beginMenuPermissionLoad, setMenuPermissions } from './store/authSlice';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import SnackbarProvider from './components/commonComponents/Snackbar/SnackbarProvider';
 import { getTenantByDomain } from './services/tenant';
@@ -32,6 +34,24 @@ import SignIn from './SignIn';
 
 const App = () => {
   const dispatch = useDispatch();
+  const email = useSelector((state: any) => state.auth.user?.email);
+  const authenticated = useSelector((state: any) => state.auth.isAuthenticated);
+  useEffect(() => {
+    if (!authenticated || !email) return;
+    const controller = new AbortController();
+    dispatch(beginMenuPermissionLoad());
+    const refresh = async () => {
+      try {
+        const result = await getMyMenuPermissions(controller.signal);
+        if (!controller.signal.aborted) dispatch(setMenuPermissions({ email, permissions: result.code === 0 ? result.data.permissions : [], failed: result.code !== 0, userType: result.code === 0 ? result.data.userType : undefined }));
+      } catch { if (!controller.signal.aborted) dispatch(setMenuPermissions({ email, permissions: [], failed: true })); }
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('menu-permissions-changed', refresh);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('menu-permissions-changed', refresh); };
+  }, [authenticated, email, dispatch]);
 
   useEffect(() => {
     const fetchTenantInfo = async () => {

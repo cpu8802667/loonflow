@@ -1,3 +1,4 @@
+from service.ticket.field_visibility import mark_controlled_fields
 import copy
 import json
 from django.conf import settings
@@ -33,6 +34,8 @@ class WorkflowBaseService(BaseService):
         :param request_data:
         :return:
         """
+        from service.workflow.branch_conditions import validate_definition
+        validate_definition(request_data)
         basic_info = request_data.get("basic_info")
         workflow_record_info = WorkflowRecord(tenant_id=tenant_id)
         workflow_record_info.save()
@@ -78,7 +81,8 @@ class WorkflowBaseService(BaseService):
         """
         query_params = Q(tenant_id=tenant_id)
         user_obj = account_user_service_ins.get_user_by_user_id(tenant_id, operator_id)
-        if user_obj.type != "admin" and not simple:
+        from service.permission.menu_permission import has_permission
+        if user_obj.type != "admin" and not simple and not has_permission(tenant_id, operator_id, 'workflow_manage'):
             permission_workflow_id_list = workflow_permission_service_ins.get_user_permission_workflow_id_list(operator_id)
             if permission_workflow_id_list:
                 query_params &= Q(id__in=permission_workflow_id_list)
@@ -87,6 +91,8 @@ class WorkflowBaseService(BaseService):
         if search_value:
             query_params &= Q(name__contains=search_value) | Q(description__contains=search_value)
         workflow_queryset = BasicInfo.objects.filter(query_params).order_by('-created_at')
+        if simple:
+            workflow_queryset = workflow_queryset.filter(workflow__is_active=True)
         paginator = Paginator(workflow_queryset, per_page)
         try:
             workflow_result_paginator = paginator.page(page)
@@ -119,6 +125,8 @@ class WorkflowBaseService(BaseService):
         :param request_data:
         :return:
         """
+        from service.workflow.branch_conditions import validate_definition
+        validate_definition(request_data)
         current_version = request_data.get("basic_info", {}).get("version")
         current_version_queryset = WorkflowVersion.objects.filter(workflow_id=workflow_id, tenant_id=tenant_id, name=current_version).all()
         label = request_data.get("advanced_schema", {}).get("customization_info", {}).get("label", {})
@@ -308,12 +316,16 @@ class WorkflowBaseService(BaseService):
         :param version_name:
         :return:
         """
+        from service.workflow.workflow_lifecycle import require_enabled
+        require_enabled(tenant_id, workflow_id)
         if version_name:
             version_obj = WorkflowVersion.objects.get(workflow_id=workflow_id, tenant_id=tenant_id, name=version_name)
         else:
             version_obj = WorkflowVersion.objects.get(workflow_id=workflow_id, tenant_id=tenant_id, type='default')
 
         form_schema_component_list = workflow_component_service_ins.get_workflow_fd_component_list(tenant_id, workflow_id, version_obj.id)
+        mark_controlled_fields(form_schema_component_list)
+        mark_controlled_fields(form_schema_component_list)
         
         # need filter with init node's component list
 
@@ -347,6 +359,8 @@ class WorkflowBaseService(BaseService):
         )
         from service.ticket.ticket_progress_service import get_creation_flow_steps
         workflow_metadata['creation_steps'] = get_creation_flow_steps(tenant_id, workflow_id, version_obj.id, operator_id)
+        from service.ticket.inline_table_service import strip_inline_secrets
+        strip_inline_secrets(result_component_list)
         return result_component_list, workflow_metadata
 
     @classmethod
@@ -359,6 +373,8 @@ class WorkflowBaseService(BaseService):
         :param version_name:
         :return:
         """
+        from service.workflow.workflow_lifecycle import require_enabled
+        require_enabled(tenant_id, workflow_id)
         if version_name:
             version_obj = WorkflowVersion.objects.get(workflow_id=workflow_id, tenant_id=tenant_id, name=version_name)
         else:
@@ -413,6 +429,7 @@ class WorkflowBaseService(BaseService):
         node_form_permission = node_props.get('field_permissions', {})
         result_component_list = []
         form_schema_component_list = workflow_component_service_ins.get_workflow_fd_component_list(tenant_id, workflow_id, version_id)
+        mark_controlled_fields(form_schema_component_list)
 
         for component in form_schema_component_list:
             if component['type'] == 'row':
@@ -450,7 +467,7 @@ class WorkflowBaseService(BaseService):
         :param node_id:
         :return:
         """
-        return workflow_component_service_ins.get_workflow_fd_component_list(tenant_id, workflow_id, version_id)
+        return mark_controlled_fields(workflow_component_service_ins.get_workflow_fd_component_list(tenant_id, workflow_id, version_id))
 
     
     @classmethod
@@ -520,6 +537,8 @@ class WorkflowBaseService(BaseService):
         )
 
         form_schema_component_list = workflow_component_service_ins.get_workflow_fd_component_list(tenant_id, workflow_id, version_obj.id)
+        mark_controlled_fields(form_schema_component_list)
+        mark_controlled_fields(form_schema_component_list)
         process_schema_node_list = workflow_node_service_ins.get_workflow_fd_node_list(tenant_id, workflow_id, version_obj.id)
         process_schema_edge_list = workflow_edge_service_ins.get_workflow_fd_edge_list(tenant_id, workflow_id, version_obj.id)
         

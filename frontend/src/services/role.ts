@@ -1,11 +1,11 @@
 import apiClient from './api';
 
-export const getRoleList = async (searchValue: string, page: number, perPage: number) => {
-    const response = await apiClient.get('/api/v1.0/accounts/roles', { params: { search_value: searchValue, page: page + 1, per_page: perPage } });
+export const getRoleList = async (searchValue: string, page: number, perPage: number, kind: 'ticket' | 'menu' = 'ticket') => {
+    const response = await apiClient.get('/api/v1.0/accounts/roles', { params: { search_value: searchValue, page: page + 1, per_page: perPage, kind } });
     return response.data;
 };
 export const getSimpleRoles = async (searchValue: string, roleIds: string, page: number, perPage: number) => {
-    const response = await apiClient.get('/api/v1.0/accounts/simple_roles', { params: { search_value: searchValue, role_ids: roleIds, page: page + 1, per_page: perPage } });
+    const response = await apiClient.get('/api/v1.0/accounts/simple_roles', { params: { search_value: searchValue, role_ids: roleIds, page: page + 1, per_page: perPage, kind: 'ticket' } });
     return response.data;
 };
 export const deleteRole = async (roleId: string) => {
@@ -13,12 +13,12 @@ export const deleteRole = async (roleId: string) => {
     return response.data;
 };
 
-export const addRole = async (name: string, description: string) => {
-    const response = await apiClient.post('/api/v1.0/accounts/roles', { name, description });
+export const addRole = async (name: string, description: string, kind: 'ticket' | 'menu' = 'ticket', menuPermissions: string[] = []) => {
+    const response = await apiClient.post('/api/v1.0/accounts/roles', { name, description, kind, menuPermissions });
     return response.data;
 };
-export const updateRole = async (roleId: string, name: string, description: string) => {
-    const response = await apiClient.patch(`/api/v1.0/accounts/roles/${roleId}`, { name, description });
+export const updateRole = async (roleId: string, name: string, description: string, kind: 'ticket' | 'menu' = 'ticket', menuPermissions: string[] = []) => {
+    const response = await apiClient.patch(`/api/v1.0/accounts/roles/${roleId}`, { name, description, kind, menuPermissions });
     return response.data;
 }
 

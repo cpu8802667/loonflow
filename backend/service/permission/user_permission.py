@@ -34,7 +34,13 @@ def user_permission_check(type='', workflow_id_source='url'):
                     return api_response(-1, 'has no permission: {}'.format(e.message), {})
             else:
                 try:
-                    account_user_service_ins.user_type_check(email=email, tenant_id=tenant_id, type=type)
+                    from service.permission.menu_permission import permission_for_request, has_permission
+                    capability = permission_for_request(request, view_class.__class__.__name__)
+                    if capability:
+                        if not has_permission(tenant_id, request.META.get('HTTP_USERID'), capability):
+                            raise CustomCommonException('没有此功能的操作权限')
+                    else:
+                        account_user_service_ins.user_type_check(email=email, tenant_id=tenant_id, type=type)
                 except CustomCommonException as e:
                     return api_response(-1, 'has no permission: {}'.format(e.message), {})
             return func(view_class, request, *args, **kwargs)

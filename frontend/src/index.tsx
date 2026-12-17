@@ -1,6 +1,8 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { Provider } from 'react-redux';
+import { ThemeProvider } from '@mui/material/styles';
+import theme from './theme';
 import { PersistGate } from 'redux-persist/integration/react';
 import App from './App';
 import DynamicLocalizationProvider from './components/commonComponents/DynamicLocalizationProvider';
@@ -18,11 +20,13 @@ const root = ReactDOM.createRoot(
 root.render(
   <React.StrictMode>
     <Provider store={store}>
+      <ThemeProvider theme={theme}>
       <PersistGate loading={null} persistor={persistor}>
         <DynamicLocalizationProvider>
           <App />
         </DynamicLocalizationProvider>
       </PersistGate>
+      </ThemeProvider>
 
     </Provider>
   </React.StrictMode>

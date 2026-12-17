@@ -1,9 +1,40 @@
 
 import apiClient from './api';
+
 import { ITicketListRes, ITicketListQueryParam, ICommentTicketParam, IDelTicketParam, INewTicketReqParam, INewTicketRes, ITicketFlowHistoryRes } from '../types/ticket';
 import { IApiErrResponse } from '@/types/common';
 import { ITicketDetailFormRes, ITicketActionsRes, IHandleTicketReqParam, IHandleTicketRes, ITicketCurrentNodeInfosRes } from '../types/ticket';
 
+
+export const revealSensitiveField = async (ticketId: string, fieldKey: string) => {
+  const response = await apiClient.post(`/api/v1.0/tickets/${ticketId}/sensitive/reveal`, { fieldKey });
+  return response.data;
+};
+
+export const batchCloseTickets = async (ticketIds: string[], comment: string) => {
+  const response = await apiClient.post('/api/v1.0/tickets/batch_close', { ticket_ids: ticketIds, comment });
+  return response.data;
+};
+
+export const getForceEditForm = async (ticketId: string, nodeId?: string) => {
+  const response = await apiClient.get(`/api/v1.0/tickets/${ticketId}/force_edit`, { params: nodeId ? { nodeId } : {} });
+  return response.data;
+};
+export const saveForceEditForm = async (ticketId: string, data: { nodeId: string; revision: string; reason: string; fields: Record<string, any> }) => {
+  const response = await apiClient.post(`/api/v1.0/tickets/${ticketId}/force_edit`, data);
+  return response.data;
+};
+export const saveForceEditHistory = async (ticketId: string, historyId: string, data: { revision: string; reason: string; changes: Record<string, any> }) => {
+  const response = await apiClient.post(`/api/v1.0/tickets/${ticketId}/history/${historyId}/force_edit`, data);
+  return response.data;
+};
+
+export const resolveInlineTableRow = async (data: {
+  workflowId?: string; versionId?: string; ticketId?: string; fieldKey: string; row: import('../components/formFields/InlineTableField').InlineRow;
+}) => {
+  const response = await apiClient.post('/api/v1.0/tickets/inline_table/resolve', data);
+  return response.data;
+};
 
 export const getTicketList = async (params: ITicketListQueryParam): Promise<ITicketListRes | IApiErrResponse> => {
   try {
@@ -12,6 +43,7 @@ export const getTicketList = async (params: ITicketListQueryParam): Promise<ITic
         'page': params.page + 1,
         'per_page': params.perPage,
         'category': params.category,
+        'act_state': params.actState,
         'parent_ticket_id': params.parentTicketId,
         'search_value': params.searchValue,
         'create_start': params.createDateStart,

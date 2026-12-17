@@ -118,12 +118,13 @@ class AppSender:
         cache.set(key, token, max(1, int(expiry) - 120))
         return token
 
-    def send(self, receiver, text):
+    def send(self, receiver, text, *, markdown=False):
         validate_receiver(receiver)
         token = self.token()
         if self.kind == 'wecom':
+            message_type = 'markdown' if markdown else 'text'
             result = self.request('POST', 'https://qyapi.weixin.qq.com/cgi-bin/message/send', params={'access_token': token}, json={
-                'touser': receiver, 'msgtype': 'text', 'agentid': int(self.extra['wc_agent_id']), 'text': {'content': text},
+                'touser': receiver, 'msgtype': message_type, 'agentid': int(self.extra['wc_agent_id']), message_type: {'content': text},
                 'enable_duplicate_check': 1, 'duplicate_check_interval': 600})
             if result.get('invaliduser') or result.get('unlicenseduser'):
                 raise CustomCommonException('企业微信接收人无效、无许可或不在应用可见范围内')

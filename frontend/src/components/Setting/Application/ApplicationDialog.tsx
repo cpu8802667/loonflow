@@ -2,6 +2,7 @@ import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControl, FormControlLabel, FormLabel, InputAdornment, Radio, RadioGroup, TextField, Tooltip } from '@mui/material';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSelector } from 'react-redux';
 import useSnackbar from '../../../hooks/useSnackbar';
 import { addApplication, getApplicationDetail } from '../../../services/application';
 
@@ -16,7 +17,8 @@ const ApplicationDialog = ({ open, onClose, applicationId }: ApplicationDetailPr
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [type, setType] = useState('');
+  const [type, setType] = useState('workflow_admin');
+  const isSuperadmin = useSelector((state: any) => state.auth.user?.type === 'admin');
   const [token, setToken] = useState('');
   const [loading, setLoading] = useState(false);
   const { showMessage } = useSnackbar();
@@ -127,8 +129,8 @@ const ApplicationDialog = ({ open, onClose, applicationId }: ApplicationDetailPr
           // value={formData.option}
           // onChange={handleRadioChange}
           >
-            <FormControlLabel value="admin" control={<Radio />} label={t('common.admin')} />
-            <FormControlLabel value="workflowAdmin" control={<Radio />} label={t('common.workflow_admin')} />
+            {isSuperadmin && <FormControlLabel value="admin" control={<Radio />} label={t('common.admin')} />}
+            <FormControlLabel value="workflow_admin" control={<Radio />} label={t('common.workflow_admin')} />
           </RadioGroup>
         </FormControl>
       </DialogContent>

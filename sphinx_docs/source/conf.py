@@ -18,7 +18,7 @@ import jieba
 # -- Project information -----------------------------------------------------
 
 
-project = 'loonflow'
+project = 'aioflow'
 copyright = '2020-2025, blackholll'
 author = 'blackholll'
 

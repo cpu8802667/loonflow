@@ -26,10 +26,8 @@ interface NotificationConfigProps {
 
 
 function NotificationConfig({ onNotificationConfigChange, notificationConfig, formSchema }: NotificationConfigProps) {
-    const [titleTemplate, setTitleTemplate] = useState(notificationConfig.titleTemplate || '');
-    const [contentTemplate, setContentTemplate] = useState(notificationConfig.contentTemplate || '');
+
     const [notificationList, setNotificationList] = useState<NotificationItem[]>([]);
-    const [availableFields, setAvailableFields] = useState<{ key: string; label: string }[]>([]);
     const { t } = useTranslation();
 
     // 使用useMemo计算选中的通知项，避免无限循环
@@ -42,12 +40,6 @@ function NotificationConfig({ onNotificationConfigChange, notificationConfig, fo
         );
     }, [notificationConfig.selectedChannelList, notificationList]);
 
-    // 同步notificationConfig prop到独立状态
-    useEffect(() => {
-        setTitleTemplate(notificationConfig.titleTemplate || '');
-        setContentTemplate(notificationConfig.contentTemplate || '');
-    }, [notificationConfig]);
-
     useEffect(() => {
         getSimpleNotificationList('', 1, 1000).then((res) => {
             if (res.code === 0 && res.data && res.data.notificationList) {
@@ -59,7 +51,7 @@ function NotificationConfig({ onNotificationConfigChange, notificationConfig, fo
         });
     }, []);
 
-    useEffect(() => {
+    const availableFields = useMemo(() => {
         const fields: { key: string; label: string }[] = [];
 
         formSchema.componentInfoList.forEach((component) => {
@@ -83,22 +75,22 @@ function NotificationConfig({ onNotificationConfigChange, notificationConfig, fo
         fields.push({ key: 'updated_at', label: t('common.updatedAt') });
         fields.push({ key: 'creator', label: t('common.creator') });
 
-        setAvailableFields(fields);
+        return Array.from(new Map(fields.map(field => [field.key, field])).values());
     }, [formSchema, t]);
 
 
     const handleTitleTemplateChange = useCallback((value: string) => {
-        setTitleTemplate(value);
         onNotificationConfigChange({ ...notificationConfig, titleTemplate: value });
     }, [onNotificationConfigChange, notificationConfig]);
 
     const handleContentTemplateChange = useCallback((value: string) => {
-        setContentTemplate(value);
         onNotificationConfigChange({ ...notificationConfig, contentTemplate: value });
     }, [onNotificationConfigChange, notificationConfig]);
 
     const handleSelectedChannelListChange = useCallback((value: NotificationItem[]) => {
-        onNotificationConfigChange({ ...notificationConfig, selectedChannelList: value.map((item: any) => item.id) });
+        const selectedChannelList = value.map(item => item.id);
+        if (JSON.stringify(selectedChannelList) !== JSON.stringify(notificationConfig.selectedChannelList || []))
+            onNotificationConfigChange({ ...notificationConfig, selectedChannelList });
     }, [onNotificationConfigChange, notificationConfig]);
 
     return (
@@ -110,7 +102,7 @@ function NotificationConfig({ onNotificationConfigChange, notificationConfig, fo
                     </Grid>
                     <Grid size={9}>
                         <TemplateEditor
-                            value={titleTemplate}
+                            value={notificationConfig.titleTemplate || ''}
                             onChange={handleTitleTemplateChange}
                             availableFields={availableFields}
                             placeholder={t('workflow.advancedSettingLabel.notificationSettingLabel.notificationTitleTemplatePlaceholder')}
@@ -123,7 +115,7 @@ function NotificationConfig({ onNotificationConfigChange, notificationConfig, fo
                     </Grid>
                     <Grid size={9}>
                         <TemplateEditor
-                            value={contentTemplate}
+                            value={notificationConfig.contentTemplate || ''}
                             onChange={handleContentTemplateChange}
                             availableFields={availableFields}
                             placeholder={t('workflow.advancedSettingLabel.notificationSettingLabel.notificationContentTemplatePlaceholder')}

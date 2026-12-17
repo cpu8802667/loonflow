@@ -1,4 +1,6 @@
-import { Button, Chip, MenuItem, Card, CardHeader, CircularProgress, Dialog, DialogContent, DialogTitle, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
+import apiClient from '../../../services/api';
+import WorkflowDraftManager from './WorkflowDraftManager';
+import { Button, Chip, MenuItem, Card, CardHeader, CircularProgress, Dialog, DialogContent, DialogActions, DialogTitle, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
 import Grid from '@mui/material/Grid2';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +23,9 @@ export function WorkflowList() {
     const [page, setPage] = React.useState<number>(0)
     const [perPage, setPerPage] = React.useState<number>(10)
     const [openedWorkflowIdVersion, setOpenedWorkflowIdVersion] = React.useState<string>('')
+    const [draftManager, setDraftManager] = React.useState<IWorkflowEntity | null>(null);
+    const [toggle, setToggle] = React.useState<IWorkflowEntity | null>(null);
+    const [busy, setBusy] = React.useState(false);
 
     useEffect(() => {
         const lastPage = Math.max(0, Math.ceil(total / perPage) - 1);
@@ -54,6 +59,15 @@ export function WorkflowList() {
         return cancelPendingRequest;
     }, [fetchWorkflowList, cancelPendingRequest]);
 
+    const toggleEnabled = async () => {
+        if (!toggle || busy) return;
+        setBusy(true);
+        try {
+            const response = await apiClient.patch(`/api/v1.0/workflows/${toggle.workflowId}/lifecycle`, { isActive: toggle.isActive === false });
+            if (response.data.code !== 0) throw Error(response.data.msg);
+            setToggle(null); await fetchWorkflowList();
+        } catch (err: any) { showMessage(err.response?.data?.msg || err.message, 'error'); } finally { setBusy(false); }
+    };
     const handleWorkflowVersionClose = () => {
         setOpenedWorkflowIdVersion('');
         void fetchWorkflowList();
@@ -92,7 +106,7 @@ export function WorkflowList() {
                                 <TableCell>{t('workflow.activeVersion')}</TableCell>
                                 <TableCell>{t('common.createdAt')}</TableCell>
                                 <TableCell>{t('workflow.catalog.updatedAt')}</TableCell>
-                                <TableCell>{t('common.actions')}</TableCell>
+                                <TableCell>我的草稿</TableCell><TableCell>{t('common.actions')}</TableCell>
                             </TableRow>
                         </TableHead>
                         <TableBody>
@@ -100,19 +114,23 @@ export function WorkflowList() {
                                 <TableRow key={`${workflowData.status || 'published'}-${workflowData.id}`}>
                                     <TableCell>{workflowData.name || t('workflow.unnamed')}</TableCell>
                                     <TableCell><Chip size="small" variant={workflowData.status === 'draft' ? 'outlined' : 'filled'}
-                                        color={workflowData.status === 'draft' ? 'warning' : 'primary'}
-                                        label={t(workflowData.status === 'draft' ? 'workflow.catalog.draft' : 'workflow.catalog.published')} /></TableCell>
+                                        color={workflowData.status === 'draft' ? 'warning' : workflowData.isActive === false ? 'default' : 'primary'}
+                                        label={workflowData.status === 'draft' ? '未发布' : workflowData.isActive === false ? '已禁用' : '已启用'} /></TableCell>
                                     <TableCell>{workflowData.description}</TableCell>
                                     <TableCell>{workflowData.status === 'draft'
                                         ? (workflowData.version ? t('workflow.catalog.basedOn', { version: workflowData.version }) : t('workflow.catalog.unpublished'))
                                         : workflowData.version}</TableCell>
                                     <TableCell>{formatDate(workflowData.createdAt)}</TableCell>
                                     <TableCell>{formatDate(workflowData.updatedAt)}</TableCell>
+                                    <TableCell>{workflowData.draftCount ? <Button variant="outlined" size="small" onClick={() => setDraftManager(workflowData)}>
+                                        管理草稿（{workflowData.draftCount}）
+                                    </Button> : <span style={{ color: '#757575' }}>暂无草稿</span>}</TableCell>
                                     <TableCell>
                                         {workflowData.status === 'draft' ? <Button component={Link}
                                             to={`/workflow/${workflowData.workflowId || '00000000-0000-0000-0000-000000000000'}?${new URLSearchParams({ draft_id: workflowData.id, ...(workflowData.version ? { version_name: workflowData.version } : {}) })}`}>
                                             {t('workflow.draft.continue')}</Button>
-                                            : <Button onClick={() => setOpenedWorkflowIdVersion(workflowData.workflowId)}>{t('common.edit')}</Button>}
+                                            : <><Button onClick={() => setOpenedWorkflowIdVersion(workflowData.workflowId)}>版本管理</Button><Button disabled={busy} color={workflowData.isActive === false ? 'success' : 'warning'} onClick={() => setToggle(workflowData)}>{workflowData.isActive === false ? '启用' : '禁用'}</Button></>}
+                                        {workflowData.status === 'draft' && <Button color="error" onClick={() => setDraftManager(workflowData)}>管理／删除草稿</Button>}
                                     </TableCell>
                                 </TableRow>
                             )) : null}
@@ -144,6 +162,9 @@ export function WorkflowList() {
                     <WorkflowVersion workflowId={openedWorkflowIdVersion} />
                 </DialogContent>
             </Dialog>
+            {draftManager && <WorkflowDraftManager workflowId={draftManager.workflowId || '00000000-0000-0000-0000-000000000000'} draftId={!draftManager.workflowId || draftManager.workflowId === '00000000-0000-0000-0000-000000000000' ? draftManager.id : undefined}
+                onClose={() => { setDraftManager(null); void fetchWorkflowList(); }} />}
+            <Dialog open={!!toggle} onClose={busy ? undefined : () => setToggle(null)}><DialogTitle>确认{toggle?.isActive === false ? '启用' : '禁用'}工作流？</DialogTitle><DialogContent>{toggle?.name}：{toggle?.isActive === false ? '启用后恢复新工单申请。' : '禁用后不可新申请，已有工单仍可继续处理。'}</DialogContent><DialogActions><Button disabled={busy} onClick={() => setToggle(null)}>取消</Button><Button disabled={busy} onClick={toggleEnabled}>确认</Button></DialogActions></Dialog>
         </Card>
 
     );

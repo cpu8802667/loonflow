@@ -204,7 +204,7 @@ export default function SignIn() {
       <CssBaseline />
       <h1 className="signin-sr-only">以数据之智，赴山海之远</h1>
       <section className="signin-hd-card" aria-labelledby="signin-heading">
-        <header className="signin-hd-bar"><span>·　工单管理系统</span><span aria-hidden="true">×</span></header>
+        <header className="signin-hd-bar"><span>Aioflow 工单管理系统</span><span aria-hidden="true">×</span></header>
         <div className="signin-hd-body">
           <h2 id="signin-heading">欢迎登录</h2>
           <p className="signin-hd-subtitle">统一入口，高效处理服务请求</p>

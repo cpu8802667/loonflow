@@ -46,7 +46,7 @@ export default function NotificationDialog({ open, onClose, notificationId }: { 
   const changeExtra = (key: string, value: string) => setExtra(current => ({ ...current, [key]: value }));
   return <Dialog open={open} onClose={loading ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="notification-config-title">
     <form onSubmit={save}><DialogTitle id="notification-config-title">{notificationId ? '编辑通知' : '新建通知'}</DialogTitle>
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {error && <Alert severity="error">{error}</Alert>}
         <TextField required label="名称" value={form.name} inputProps={{ maxLength: 50 }} onChange={event => setForm({ ...form, name: event.target.value })} />
         <TextField label="描述（可选）" value={form.description} inputProps={{ maxLength: 200 }} onChange={event => setForm({ ...form, description: event.target.value })} />

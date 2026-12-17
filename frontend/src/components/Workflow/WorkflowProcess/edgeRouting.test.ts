@@ -48,3 +48,18 @@ test('a node between endpoints is routed around rather than crossed', () => {
         expect(crossesRect(route.points[i - 1], route.points[i], { left: 200, right: 304, top: 100, bottom: 134 })).toBe(false);
     }
 });
+
+test('moving an unrelated node to the right does not move return channels', () => {
+    const base = [node('start', 0), node('first', 200), node('second', 400)];
+    const returns = [edge('r1', 'first', 'start', 'top', 'top', 'reject'), edge('r2', 'second', 'start', 'top', 'top', 'reject')];
+    const before = routeWorkflowEdges([...base, node('unrelated', 900, 50)], returns);
+    const after = routeWorkflowEdges([...base, node('unrelated', 900, -500)], returns);
+    returns.forEach(edge => expect(after.get(edge.id)).toEqual(before.get(edge.id)));
+});
+
+test('return channels still avoid an obstacle inside their horizontal span', () => {
+    const nodes = [node('start', 0), node('review', 400), node('obstacle', 200, 30)];
+    const route = routeWorkflowEdges(nodes, [edge('r', 'review', 'start', 'top', 'top', 'reject')]).get('r')!;
+    expect(route).toBeDefined();
+    route.points.slice(1).forEach((point, i) => expect(crossesRect(route.points[i], point, { left: 200, right: 304, top: 30, bottom: 64 })).toBe(false));
+});

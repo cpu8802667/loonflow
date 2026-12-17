@@ -10,7 +10,8 @@ function TicketDetailPage() {
 
 
     return <TicketDetail ticketId={ticketId} refreshToken={refreshToken} onTicketHandledChange={(_, actionType) => {
-        if (actionType && !['add_comment', 'save_draft'].includes(actionType)) navigate('/ticket/duty');
+        if (actionType && ['force_forward', 'force_close'].includes(actionType)) navigate('/ticket/intervene');
+        else if (!['add_comment', 'save_draft'].includes(actionType || '')) navigate('/ticket/duty');
         else setRefreshToken(value => value + 1);
     }} />
 }

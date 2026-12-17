@@ -6,7 +6,7 @@ class Record(BaseCommonModel):
     """
     workflow record
     """
-    pass
+    is_active = models.BooleanField(default=True)
 
 class Version(BaseCommonModel):
     """
@@ -113,6 +113,8 @@ class Edge(BaseWorkflowModel):
 class Component(BaseWorkflowModel):
     """Component"""
     COMPONENT_TYPE_CHOICE = [
+        ('inline_table', 'inline_table'),
+        ('sensitive', 'sensitive'),
         ('text', 'text'),
         ('number', 'number'),
         ('date', 'date'),
@@ -147,11 +149,13 @@ class Permission(BaseWorkflowModel):
     PERMISSION_CHOICE = [
         ('view', 'view'),
         ('intervene', 'intervene'),
+        ('dispatcher', 'dispatcher'),
         ('admin', 'admin'),
         ('api', 'api')
     ]
     TARGET_TYPE = [
         ('user', 'user'),
+        ('role', 'role'),
         ('dept', 'dept'),
         ('app', 'app')
     ]

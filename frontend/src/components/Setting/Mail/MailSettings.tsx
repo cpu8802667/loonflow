@@ -1,23 +1,22 @@
 import { useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField } from '@mui/material';
-import { getRegistrationPolicy, setRegistrationPolicy } from '../../../services/accountSelfService';
+import { getSMTPSettings, setSMTPSettings } from '../../../services/accountSelfService';
 import useSnackbar from '../../../hooks/useSnackbar';
 export default function MailSettings({ onSaved }: { onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [allowed, setAllowed] = useState(false);
   const [config, setConfig] = useState({ host: '', port: 587, username: '', password: '', fromEmail: '', security: 'starttls', passwordConfigured: false });
   const { showMessage } = useSnackbar();
-  const load = async () => { setBusy(true); try { const res = await getRegistrationPolicy(); if (res.code !== 0) { showMessage(res.msg, 'error'); return; }
-    setAllowed(res.data.allowRegistration); setConfig({ ...res.data.smtp, port: res.data.smtp.port || 587, security: res.data.smtp.security || 'starttls', password: '' }); setOpen(true);
+  const load = async () => { setBusy(true); try { const res = await getSMTPSettings(); if (res.code !== 0) { showMessage(res.msg, 'error'); return; }
+    setConfig({ ...res.data.smtp, port: res.data.smtp.port || 587, security: res.data.smtp.security || 'starttls', password: '' }); setOpen(true);
   } catch { showMessage('邮件配置加载失败', 'error'); } finally { setBusy(false); } };
-  const save = async (event: React.FormEvent) => { event.preventDefault(); setBusy(true); try { const res = await setRegistrationPolicy(allowed, config);
+  const save = async (event: React.FormEvent) => { event.preventDefault(); setBusy(true); try { const res = await setSMTPSettings(config);
     if (res.code === 0) { showMessage('邮件配置已保存', 'success'); setOpen(false); onSaved(); } else showMessage(res.msg, 'error');
   } catch { showMessage('邮件配置保存失败', 'error'); } finally { setBusy(false); } };
   return <><Button size="small" disabled={busy} onClick={load}>配置邮件服务</Button>
     <Dialog open={open} onClose={busy ? undefined : () => setOpen(false)} fullWidth maxWidth="sm" aria-labelledby="smtp-title">
       <form onSubmit={save}><DialogTitle id="smtp-title">邮件服务（SMTP）</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <Alert severity="info">用于发送注册和密码重置验证码。请填写邮箱服务商提供的SMTP参数，密码通常为邮箱授权码。</Alert>
           <TextField required label="SMTP服务器" value={config.host} onChange={event => setConfig({ ...config, host: event.target.value })} />
           <TextField required type="number" label="端口" value={config.port} inputProps={{ min: 1, max: 65535 }} onChange={event => setConfig({ ...config, port: Number(event.target.value) })} />

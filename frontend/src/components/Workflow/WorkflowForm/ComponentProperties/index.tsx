@@ -29,9 +29,13 @@ import { materialDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import TemplateEditor from '../../../../components/commonComponents/inputs/TemplateEditor';
 import { IFormSchema, IWorkflowComponent, IWorkflowComponentRow } from '../../../../types/workflow';
 import { FormOption } from '../../../../types/workflowDesign';
+import InlineTableProperties from './InlineTableProperties';
+import { formFields } from '../../../../utils/fieldVisibility';
 
 
 interface ComponentPropertiesProps {
+    selectedInlineColumnKey?: string;
+    onInlineColumnBack?: () => void;
     component: IWorkflowComponent | IWorkflowComponentRow;
     onUpdate: (component: IWorkflowComponent | IWorkflowComponentRow) => void;
     formSchema: IFormSchema;
@@ -74,7 +78,7 @@ class TicketMockExternalDataSourceView(BaseView):
     def post(self, request, *args, **kwargs):
         signature = request.META.get('HTTP_SIGNATURE')
         timestamp = request.META.get('HTTP_TIMESTAMP')
-        token = "" # should be the same as you configured in loonflow
+        token = "" # should be the same as you configured in aioflow
         if token and signature and timestamp:
             try:
                 common_service_ins.signature_check(timestamp, signature, token)
@@ -104,7 +108,7 @@ class TicketMockExternalDataSourceView(BaseView):
         return api_response(0, '', {'value': demo_value})
 `;
 
-function ComponentProperties({ component, onUpdate, formSchema }: ComponentPropertiesProps) {
+function ComponentProperties({ component, onUpdate, formSchema, selectedInlineColumnKey, onInlineColumnBack }: ComponentPropertiesProps) {
     const [showOptionKeys, setShowOptionKeys] = useState(false);
     const [showExternalDataSample, setShowExternalDataSample] = useState(false);
     const [availableFields, setAvailableFields] = useState<{ key: string; label: string }[]>([]);
@@ -155,10 +159,10 @@ function ComponentProperties({ component, onUpdate, formSchema }: ComponentPrope
             'allowDecimal', 'fixedPrecision', 'thousandSeparator', 'allowNegative',
             'precision', 'min', 'max', 'unitPrefix', 'unitSuffix',
             // 选项类
-            'optionsWithKeys',
+            'optionsWithKeys', 'optionVisibility',
             'dataSourceUrl',
             'dataSourceToken',
-            'displayStyle'
+            'displayStyle', 'columns', 'maxRows'
         ].indexOf(key) !== -1) {
             onUpdate({
                 ...component,
@@ -225,6 +229,14 @@ function ComponentProperties({ component, onUpdate, formSchema }: ComponentPrope
     if (component.type === 'row') {
         return null;
     }
+    if (component.type === 'inline_table' && selectedInlineColumnKey && component.props.columns?.some((col: any) => col.key === selectedInlineColumnKey)) {
+        return <Box>
+            <Button size="small" onClick={onInlineColumnBack} sx={{ mb: 1 }}>返回整表属性</Button>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>内联表列属性</Typography>
+            <InlineTableProperties columns={component.props.columns || []} selectedKey={selectedInlineColumnKey}
+                onChange={columns => handleChange('columns', columns)} />
+        </Box>;
+    }
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -261,6 +273,12 @@ function ComponentProperties({ component, onUpdate, formSchema }: ComponentPrope
                 placeholder={t('workflow.componentProperties.fieldDescriptionHelperText')}
             />
 
+            {component.type === 'sensitive' && <Alert severity="info">内容加密保存，默认不展示。查看时后端校验工单查看权限及当前节点字段可见性；联动隐藏时不可查看。请勿在字段名称、描述中填写敏感内容。</Alert>}
+            {component.type === 'inline_table' && <>
+                <InlineTableProperties overviewOnly columns={(component as IWorkflowComponent).props.columns || []} onChange={columns => handleChange('columns', columns)} />
+                <TextField label="最大行数" type="number" size="small" value={(component as IWorkflowComponent).props.maxRows || 100}
+                    onChange={event => handleChange('maxRows', Math.min(200, Math.max(1, Number(event.target.value) || 1)))} helperText="最多200行；包含外部数据源时最多20行" />
+            </>}
             {component.type === 'externaldata' && (
                 <>
                     <Alert severity="info">{t('workflow.componentProperties.externalDataReadonlyNote')}</Alert>
@@ -550,7 +568,8 @@ function ComponentProperties({ component, onUpdate, formSchema }: ComponentPrope
                     {showOptionKeys && <Alert severity="info">{t('workflow.componentProperties.optionKeysInfo')}</Alert>}
 
                     {(component as IWorkflowComponent).props?.optionsWithKeys?.map((option: FormOption, index: number) => (
-                        <Box key={option.id} sx={{ display: 'flex', gap: 1, mb: 1 }}>
+                        <Box key={option.id} sx={{ mb: 1 }}>
+                        <Box sx={{ display: 'flex', gap: 1 }}>
                             <TextField
                                 value={showOptionKeys ? `${option.label} (${option.key})` : option.label}
                                 onChange={(e) => handleOptionChange(index, e.target.value)}
@@ -565,6 +584,20 @@ function ComponentProperties({ component, onUpdate, formSchema }: ComponentPrope
                             >
                                 <DeleteIcon fontSize="small" />
                             </IconButton>}
+                        </Box>
+                        {['radio', 'checkbox', 'select'].includes(component.type) && <TextField select fullWidth size="small"
+                            label="选中此选项时显示字段" sx={{ mt: 1 }}
+                            helperText="被联动字段默认隐藏；复选框或下拉多选勾选多个选项时，显示对应字段的合集。"
+                            value={(component.props?.optionVisibility || []).find((rule: any) => rule.optionKey === option.key)?.showFieldKeys || []}
+                            SelectProps={{ multiple: true }}
+                            onChange={event => handleChange('optionVisibility', [
+                                ...(component.props?.optionVisibility || []).filter((rule: any) => rule.optionKey !== option.key),
+                                { optionKey: option.key, showFieldKeys: event.target.value }
+                            ])}>
+                            {formFields(formSchema).filter(field => field.componentKey !== component.componentKey &&
+                                !['title', 'creator_info', 'created_at', 'ticket_node_infos', 'act_state', 'workflow_info', 'current_assignee_infos'].includes(field.type))
+                                .map(field => <MenuItem key={field.componentKey} value={field.componentKey}>{field.componentName}</MenuItem>)}
+                        </TextField>}
                         </Box>
                     ))}
                 </Box>

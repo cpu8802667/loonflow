@@ -6,7 +6,12 @@ from django.core.cache import cache
 from apps.manage.models import Notification
 from apps.account.models import User, Tenant
 from apps.ticket.models import Record as Ticket, Node as TicketNode
-from apps.workflow.models import Record as Workflow, Version, Node, Notification as WorkflowNotice
+from apps.workflow.models import Record as Workflow, Version, Node, Component, Notification as WorkflowNotice
+from apps.ticket.models import CustomField
+from decimal import Decimal
+from datetime import datetime, timezone
+from service.manage.ticket_notification_template import display_value, field_value, markdown_value
+from types import SimpleNamespace
 from service.manage.enterprise_notification import AppSender, validate_config, public_extra
 from service.manage.notification_service import notification_service_ins
 from service.manage.ticket_notification_delivery import deliver_ticket_notification
@@ -98,10 +103,24 @@ class EnterpriseNotificationTests(TestCase):
         first = self.channel(enabled=True, recipient_mapping='test@example.com=my-id')
         second = self.channel('feishu', enabled=True)
         disabled = self.channel()
+        Component.objects.create(tenant_id=self.tenant.id, workflow=w, version=v, parent_component=None, order_id=0, component_key='quantity', component_name='申请数量', type='number', props={}, layout={})
+        Component.objects.create(tenant_id=self.tenant.id, workflow=w, version=v, parent_component=None, order_id=1, component_key='secret', component_name='保密字段', type='text', props={}, layout={})
+        CustomField.objects.create(tenant_id=self.tenant.id, ticket=t, field_key='quantity', field_type='number', number_value=Decimal('66.0000000000'))
+        CustomField.objects.create(tenant_id=self.tenant.id, ticket=t, field_key='secret', field_type='text', common_value='PRIVATE')
+        n.props = {'field_permissions': {'secret': 'hidden'}}
+        n.save()
         WorkflowNotice.objects.create(tenant_id=self.tenant.id, workflow=w, version=v, title_template='{title}', content_template='Pending {unknown}', channels=','.join(str(c.id) for c in [first, second, disabled]))
         with patch('service.manage.enterprise_notification.AppSender.send', return_value='id') as send, patch('service.manage.ticket_notification_delivery.ticket_field_service_ins.get_ticket_all_field_value', return_value={}):
             self.assertEqual(deliver_ticket_notification(self.tenant.id, t.id, str(tn.id))['sent'], 2)
             self.assertEqual(send.call_count, 2)
+            # Query ordering is not part of the delivery contract.
+            wecom_text = next(call.args[1] for call in send.call_args_list if '申请摘要' in call.args[1])
+            self.assertIn('申请数量：</font>66\n', wecom_text)
+            self.assertIn('当前节点：</font><font color="warning">Review</font>', wecom_text)
+            self.assertTrue(next(call for call in send.call_args_list if '申请摘要' in call.args[1]).kwargs['markdown'])
+            self.assertNotIn('PRIVATE', wecom_text)
+            self.assertNotIn('{unknown}', wecom_text)
+            self.assertNotIn(str(self.user.id), wecom_text)
             self.assertEqual(deliver_ticket_notification(self.tenant.id, t.id, str(n.id))['sent'], 2)
 
     def test_test_endpoint_is_admin_only_and_tenant_scoped(self):
@@ -122,3 +141,22 @@ class EnterpriseNotificationTests(TestCase):
             self.response({'errcode': 0, 'invaliduser': 'someone'})]):
             with self.assertRaises(CustomCommonException):
                 AppSender(c).send('someone', 'Test')
+
+    def test_builtin_template_value_formats(self):
+        self.assertEqual(display_value(Decimal('66.0000000000')), '66')
+        self.assertEqual(display_value(Decimal('0.0000000000')), '0')
+        self.assertEqual(display_value(datetime(2026, 12, 10, 2, 24, tzinfo=timezone.utc)), '2026-12-10 10:24')
+        component = SimpleNamespace(type='select', props={'options_with_keys': [{'key': 'internal-id', 'label': '虚拟机'}]})
+        self.assertEqual(field_value(SimpleNamespace(common_value='internal-id'), component, self.tenant.id), '虚拟机')
+        self.assertEqual(field_value(SimpleNamespace(common_value='missing-id'), component, self.tenant.id), '未填写')
+        self.assertEqual(markdown_value('**[link](url)<font>'), '＊＊［link］(url)＜font＞')
+
+    def test_wecom_markdown_payload(self):
+        channel = self.channel()
+        with patch('service.manage.enterprise_notification.requests.request', side_effect=[
+                self.response({'access_token': 'token'}), self.response({'errcode': 0, 'msgid': 'm'})]) as call:
+            AppSender(channel).send('recipient', '### 工单\n<font color="warning">待审批</font>', markdown=True)
+            payload = call.call_args.kwargs['json']
+            self.assertEqual(payload['msgtype'], 'markdown')
+            self.assertIn('待审批', payload['markdown']['content'])
+            self.assertNotIn('text', payload)

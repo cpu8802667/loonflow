@@ -260,7 +260,8 @@ function FileField({
                 {/* 隐藏的文件输入 */}
                 <input
                     ref={fileInputRef}
-                    type="file"
+                type="file"
+                aria-label={props?.uploadLabel || '上传附件'}
                     multiple
                     accept={props?.accept || '*'}
                     onChange={handleFileSelect}

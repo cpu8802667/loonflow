@@ -4,7 +4,13 @@ from apps.workflow.views import WorkflowView, WorkflowInitNodeView, WorkflowVers
 
 from apps.workflow.draft_views import WorkflowDraftsView, WorkflowDraftDetailView
 
+from apps.workflow.branch_views import WorkflowBranchPreviewView
+
+from apps.workflow.lifecycle_views import WorkflowLifecycleView
+
 urlpatterns = [
+    path('/<uuid:workflow_id>/lifecycle', WorkflowLifecycleView.as_view()),
+    path('/branch_preview', WorkflowBranchPreviewView.as_view()),
     path('/drafts', WorkflowDraftsView.as_view()),
     path('/drafts/<uuid:draft_id>', WorkflowDraftDetailView.as_view()),
     path('', WorkflowView.as_view()),

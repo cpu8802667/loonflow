@@ -1,4 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import InlineTableField from '../../../formFields/InlineTableField';
+import InlineTableDesigner from '../InlineTableDesigner';
+import SensitiveField from '../../../formFields/SensitiveField';
 import { useTranslation } from 'react-i18next';
 import { IWorkflowComponent } from "../../../../types/workflow";
 import {
@@ -29,10 +32,16 @@ interface RenderFormComponentProps {
     handleComponentUpdate: (updatedComponent: IWorkflowComponent) => void;
     /** 工单 ID，用于附件组件上传与带权限的下载 */
     ticketId?: string;
+    workflowId?: string;
+    versionId?: string;
+    designMode?: boolean;
+    selectedInlineColumnKey?: string;
+    onSelectInlineColumn?: (component: IWorkflowComponent, key: string) => void;
 }
 
-function RenderFormComponent({ component, handleComponentUpdate, ticketId }: RenderFormComponentProps): React.ReactElement {
+function RenderFormComponent({ component, handleComponentUpdate, ticketId, workflowId, versionId, designMode, selectedInlineColumnKey, onSelectInlineColumn }: RenderFormComponentProps): React.ReactElement {
     const { t } = useTranslation();
+    const latestComponent = useRef(component); latestComponent.current = component;
 
     // 根据组件类型和multiple属性确定初始值
     const getInitialValue = () => {
@@ -60,7 +69,6 @@ function RenderFormComponent({ component, handleComponentUpdate, ticketId }: Ren
                     value: newValue
                 }
             };
-            console.log('handleFieldChange', newValue);
             setValue(newValue);
             handleComponentUpdate(updatedComponent);
         }
@@ -70,7 +78,6 @@ function RenderFormComponent({ component, handleComponentUpdate, ticketId }: Ren
     useEffect(() => {
         const currentValue = component?.props?.value ?? component?.props?.defaultValue;
         if (currentValue !== undefined && currentValue !== value) {
-            console.log('useEffect updating value from', value, 'to', currentValue);
             setValue(currentValue);
         }
     }, [component?.props?.value, component?.props?.defaultValue, value]);
@@ -83,6 +90,17 @@ function RenderFormComponent({ component, handleComponentUpdate, ticketId }: Ren
 
 
     switch (component.type) {
+        case 'sensitive':
+            return <SensitiveField value={value} onChange={handleFieldChange} readonly={component.componentPermission === 'readonly'}
+                designMode={designMode} ticketId={ticketId} fieldKey={component.componentKey} />;
+        case 'inline_table':
+            if (designMode) return <InlineTableDesigner tableId={component.id} columns={component.props.columns || []}
+                selectedKey={selectedInlineColumnKey} onSelect={key => onSelectInlineColumn?.(latestComponent.current, key)}
+                onChange={columns => { const props: IWorkflowComponent['props'] = { ...component.props, columns }; delete props.value; delete props.defaultValue;
+                    latestComponent.current = { ...component, props }; handleComponentUpdate(latestComponent.current); }} />;
+            return <InlineTableField value={value} columns={component.props.columns || []} maxRows={component.props.maxRows || 100}
+                readonly={component.componentPermission === 'readonly'} onChange={handleFieldChange}
+                context={{ ticketId, workflowId, versionId, fieldKey: component.componentKey }} />;
         case 'text':
             return (
                 <TextField

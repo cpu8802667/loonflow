@@ -1,3 +1,4 @@
+import type React from 'react';
 import {
     Stop as EndIcon,
     CallSplit as ExclusiveIcon,
@@ -80,7 +81,7 @@ const getNodeConfigs = (t: any) => ({
         {
             type: 'exclusive',
             label: t('workflow.nodePanelLabel.exclusiveNode'),
-            icon: ExclusiveIcon,
+            icon: (props: React.ComponentProps<typeof ExclusiveIcon>) => <ExclusiveIcon {...props} sx={{ ...props.sx, transform: 'rotate(90deg)' }} />,
             color: '#9c27b0',
             properties: {
                 type: 'exclusive',

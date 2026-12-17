@@ -32,7 +32,7 @@ export default function AccountSelfService({ mode, emailReady, close, onSuccess 
   return <Dialog open onClose={busy ? undefined : close} fullWidth maxWidth="xs" aria-labelledby="account-self-service-title">
     <Box component="form" onSubmit={submit}>
       <DialogTitle id="account-self-service-title">{mode === 'register' ? '注册账号' : '重置密码'}</DialogTitle>
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {!emailReady && <Alert severity="warning">邮件服务尚未配置，请联系管理员配置 SMTP 后使用。</Alert>}
         {notice && <Alert severity={notice.error ? 'error' : 'success'}>{notice.text}</Alert>}
         {mode === 'register' && <TextField required label="姓名" value={name} onChange={event => setName(event.target.value)} inputProps={{ maxLength: 50 }} />}

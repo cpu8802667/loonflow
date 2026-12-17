@@ -1,6 +1,13 @@
 import { ISimpleUserListRes } from '../types/user';
 import apiClient from './api';
 
+export const getUserOptions = async (search = '', page = 1, userIds = '', signal?: AbortSignal) => {
+  const response = await apiClient.get('/api/v1.0/accounts/simple_users', {
+    params: { options_only: '1', search_value: search, page, per_page: 30, user_ids: userIds }, signal,
+  });
+  return response.data;
+};
+
 export const updateMyProfile = async (lang: string) => {
   try {
     const response = await apiClient.patch('/api/v1.0/accounts/my_profile', { lang });

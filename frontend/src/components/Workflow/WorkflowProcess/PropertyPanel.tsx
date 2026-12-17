@@ -35,9 +35,12 @@ import { ISimpleDeptPath } from '../../../types/dept';
 import { ISimpleUser } from '../../../types/user';
 import { IFormSchema } from '../../../types/workflow';
 import ConditionExpressionEditor from './ConditionExpressionEditor';
+import GatewayBranches from './GatewayBranches';
 
 interface PropertyPanelProps {
     element: Node | Edge | null;
+    nodes?: Node[];
+    edges?: Edge[];
     formSchema: IFormSchema;
     onUpdateNodeProperties: (nodeId: string, properties: any) => void;
     onUpdateEdgeProperties: (edgeId: string, properties: any) => void;
@@ -69,7 +72,7 @@ function isEdge(element: Node | Edge): element is Edge {
 }
 
 function PropertyPanel(props: PropertyPanelProps) {
-    const { element, formSchema, onUpdateNodeProperties, onUpdateEdgeProperties } = props;
+    const { element, formSchema, onUpdateNodeProperties, onUpdateEdgeProperties, nodes = [], edges = [] } = props;
     const [currentElement, setCurrentElement] = useState<Node | Edge | null>(element);
     const [properties, setPropertiesState] = useState<any>({});
     const propertiesRef = useRef<any>({});
@@ -547,7 +550,7 @@ class externalAssigneeView(View):
         :param kwargs:
         :return:
         """
-        token = "the token you configured in loonflow"
+        token = "the token you configured in aioflow"
         signature = request.META.get('HTTP_SIGNATURE')
         timestamp = request.META.get('HTTP_TIMESTAMP')
         ori_str = timestamp + token
@@ -634,10 +637,11 @@ class externalAssigneeView(View):
                         />
                     </Box>
 
-                    {properties.type === 'condition' && (
+                    {properties.type === 'condition' && properties.isDefault && <Alert severity="success">这是默认分支，其他分支均不满足时进入。请点击排他网关管理默认分支。</Alert>}
+                    {properties.type === 'condition' && !properties.isDefault && (
                         <ConditionExpressionEditor
                             value={properties.conditionGroups || properties.condition || []}
-                            onChange={(groups) => handlePropertyChange('conditionGroups', groups)}
+                            onChange={(groups) => updateProperties({ conditionGroups: groups, conditionVersion: 2 })}
                             formSchema={formSchema}
                         />
                     )}
@@ -755,37 +759,7 @@ class externalAssigneeView(View):
                     )}
 
                     {/* 网关特定属性 */}
-                    {(element.data?.nodeType === 'parallel' || element.data?.nodeType === 'exclusive') && (
-                        <>
-                            <Divider sx={{ my: 1 }} />
-                            <Typography variant="subtitle2" color="primary">
-                                {t('workflow.propertyPanelLabel.gatewayConfig')}
-                            </Typography>
-
-                            <FormControl size="small" fullWidth>
-                                <InputLabel>{t('workflow.propertyPanelLabel.gatewaytype')}</InputLabel>
-                                <Select
-                                    value={properties.gatewayType || element.data?.nodeType}
-                                    label={t('workflow.propertyPanelLabel.gatewaytype')}
-                                    onChange={(e) => handlePropertyChange('gatewayType', e.target.value)}
-                                >
-                                    <MenuItem value="parallel">{t('workflow.propertyPanelLabel.gatewaytypeOptions.parallel')}</MenuItem>
-                                    <MenuItem value="exclusive">{t('workflow.propertyPanelLabel.gatewaytypeOptions.exclusive')}</MenuItem>
-                                </Select>
-                            </FormControl>
-
-                            {properties.gatewayType === 'exclusive' && (
-                                <TextField
-                                    label={t('workflow.defaultBranch')}
-                                    value={properties.defaultBranch || ''}
-                                    onChange={(e) => handlePropertyChange('defaultBranch', e.target.value)}
-                                    size="small"
-                                    fullWidth
-                                    placeholder={t('workflow.defaultBranchEdgeId')}
-                                />
-                            )}
-                        </>
-                    )}
+                    {isNode(element) && element.type === 'exclusive' && <GatewayBranches nodeId={element.id} edges={edges} nodes={nodes} formSchema={formSchema} onUpdate={onUpdateEdgeProperties} />}
                     {['end', 'hook', 'timer', 'exclusive', 'parallel'].indexOf(element.type as string) === -1 && (
                         <>
 

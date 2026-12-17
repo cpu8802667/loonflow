@@ -32,7 +32,7 @@ class WorkflowView(BaseView):
             if request_data.get('include_drafts') == '1':
                 from service.workflow.workflow_catalog_service import get_workflow_catalog
                 result = get_workflow_catalog(tenant_id, operator_id, search_value, page, per_page,
-                                              request_data.get('list_status', 'all'))
+                                              request_data.get('list_status', 'all'), grouped=True)
             else:
                 result = workflow_base_service_ins.get_workflow_list(tenant_id, operator_id, search_value, page, per_page)
         except CustomCommonException as e:

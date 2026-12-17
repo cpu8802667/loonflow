@@ -1,5 +1,5 @@
 import { Autocomplete, CircularProgress, FormControl, TextField } from '@mui/material';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getDeptPaths } from '../../services/dept';
 import { ISimpleDeptPath } from '../../types/dept';
@@ -31,24 +31,27 @@ function DepartmentField({
     const [depts, setDepts] = useState<IOption[]>([]);
     const [selectedDepts, setSelectedDepts] = useState<IOption[]>([]);
     const [selectedDept, setSelectedDept] = useState<IOption | null>(null);
+    const searchSequence = useRef(0);
+    const searchTimer = useRef<ReturnType<typeof setTimeout>>();
+    useEffect(() => () => { ++searchSequence.current; clearTimeout(searchTimer.current); }, []);
     const { t } = useTranslation();
 
     const isMultiple = props.multiple || false;
 
     const loadDepts = useCallback(async (searchValue: string = '') => {
-        if (loading) return;
+        const sequence = ++searchSequence.current;
         setLoading(true);
         try {
             const response = await getDeptPaths(searchValue, '', 1, 1000);
-            if (response.code === 0) {
-                setDepts(response.data.deptPathList.map((dept: ISimpleDeptPath) => ({ label: `${dept.path}`, value: dept.id })) || []);
+            if (sequence === searchSequence.current && response.code === 0) {
+                setDepts(response.data.deptPathList.slice(0, 100).map((dept: ISimpleDeptPath) => ({ label: `${dept.path}`, value: dept.id })) || []);
             }
         } catch (error) {
             console.error(t('common.loadDeptListFailed'), error);
         } finally {
-            setLoading(false);
+            if (sequence === searchSequence.current) setLoading(false);
         }
-    }, [loading, t]);
+    }, [t]);
 
 
     const fetchDeptByIds = useCallback(async (deptIds: string | string[]) => {
@@ -117,21 +120,22 @@ function DepartmentField({
     return (
         <FormControl fullWidth error={false}>
             <Autocomplete
+                onOpen={() => void loadDepts('')}
+                filterOptions={options => options}
+                noOptionsText="暂无匹配部门"
                 multiple={isMultiple}
                 options={depts}
                 getOptionLabel={(option) => (option as IOption).label}
                 isOptionEqualToValue={(option, val) => {
-                    if (isMultiple) {
-                        return Array.isArray(val) && val.some((v: IOption) => v.value === (option as IOption).value);
-                    } else {
-                        return (option as IOption).value === (val as IOption)?.value;
-                    }
+                    return (option as IOption).value === (val as IOption)?.value;
                 }}
                 value={isMultiple ? selectedDepts : selectedDept}
                 onChange={(_e, value) => handleChange(value as IOption | IOption[])}
-                onInputChange={(_e, value) => {
-                    if (value.length > 0) {
-                        loadDepts(value);
+                onInputChange={(_e, value, reason) => {
+                    if (reason === 'input' || reason === 'clear') {
+                        ++searchSequence.current;
+                        clearTimeout(searchTimer.current);
+                        searchTimer.current = setTimeout(() => void loadDepts(value), 350);
                     }
                 }}
                 renderInput={(params) => (

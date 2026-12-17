@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 from django.test import TestCase
 from apps.account.models import User
 from apps.workflow.models import Record, Version, BasicInfo, Draft, Permission
@@ -14,6 +15,9 @@ class WorkflowCatalogTests(TestCase):
         BasicInfo.objects.create(tenant_id=self.tenant, workflow=self.workflow, version=self.version, name='Published flow', description='Published description')
         self.draft = Draft.objects.create(tenant_id=self.tenant, creator_id=self.admin.id, title='Draft flow',
             content={'basicInfo': {'description':'Draft description'}}, revision=2)
+        # Windows clock resolution can give consecutive inserts the same timestamp.
+        published = BasicInfo.objects.get(workflow=self.workflow)
+        Draft.objects.filter(id=self.draft.id).update(updated_at=published.updated_at + timedelta(seconds=1))
 
     def catalog(self, **kwargs):
         return get_workflow_catalog(self.tenant, self.admin.id, **kwargs)

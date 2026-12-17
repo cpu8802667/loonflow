@@ -28,7 +28,7 @@ class AccountApplicationService(BaseService):
         return str(application_obj.id)
 
     @classmethod
-    def get_application_list(cls, tenant_id: int, search_value: str, app_ids: str, page: int, per_page: int, simple=False, type='all') -> dict:
+    def get_application_list(cls, tenant_id: int, search_value: str, app_ids: str, page: int, per_page: int, simple=False, type='all', exclude_admin=False) -> dict:
         """
         get application list
         :param tenant_id:
@@ -40,6 +40,8 @@ class AccountApplicationService(BaseService):
         :return:
         """
         query_params = Q(tenant_id=tenant_id)
+        if exclude_admin:
+            query_params &= ~Q(type='admin')
         if search_value:
             query_params &= Q(name__contains=search_value) | Q(description__contains=search_value)
         if type != 'all':

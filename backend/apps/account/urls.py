@@ -1,4 +1,6 @@
 from apps.account.self_service_views import PublicAccountView, RegistrationPolicyView
+from apps.account.self_service_views import SMTPSettingsView
+from apps.account.views import MyMenuPermissionsView
 from django.urls import path
 from apps.account.views import UserView, UserDetailView, RoleView, DeptView, UserRoleView, RoleUserView, \
     UserResetPasswordView, RoleDetailView, \
@@ -8,6 +10,8 @@ from apps.account.views import UserView, UserDetailView, RoleView, DeptView, Use
     PersonalAccessTokenListView, PersonalAccessTokenDetailView
  
 urlpatterns = [
+    path('/my_menu_permissions', MyMenuPermissionsView.as_view()),
+    path('/smtp_settings', SMTPSettingsView.as_view()),
     path('/public/options', PublicAccountView.as_view()),
     path('/public/<str:operation>', PublicAccountView.as_view()),
     path('/registration_policy', RegistrationPolicyView.as_view()),

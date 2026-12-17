@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Paper, Box } from '@mui/material';
 
@@ -20,7 +20,9 @@ interface WorkflowAdvancedProps {
 
 function WorkflowAdvanced({ onAdvancedChange, advancedSchema, formSchema }: WorkflowAdvancedProps) {
     const { t } = useTranslation();
-    const [advancedSchemaInfo, setAdvancedSchemaInfo] = useState(advancedSchema);
+    const advancedSchemaInfo = advancedSchema;
+    const schemaRef = useRef(advancedSchema);
+    schemaRef.current = advancedSchema;
     const [tabIndex, setTabIndex] = useState(0);
 
     const tabList = useMemo(() => ([
@@ -29,39 +31,16 @@ function WorkflowAdvanced({ onAdvancedChange, advancedSchema, formSchema }: Work
         { label: t('workflow.advancedSettingLabel.customizeSetting'), value: 2 },
     ]), [t]);
 
-    const onNotificationConfigChange = useCallback((notificationConfig: INotification) => {
-        setAdvancedSchemaInfo(prev => {
-            const newState = {
-                ...prev,
-                notificationInfo: notificationConfig
-            };
-            onAdvancedChange(newState);
-            return newState;
-        });
+    const updateSection = useCallback((patch: Partial<IAdvancedSchema>) => {
+        const current = schemaRef.current;
+        const next = { ...current, ...patch };
+        if (JSON.stringify(current) === JSON.stringify(next)) return;
+        schemaRef.current = next;
+        onAdvancedChange(next);
     }, [onAdvancedChange]);
-
-    const onPermissionConfigChange = useCallback((permissionConfig: IpermissionInfo) => {
-        console.log('onPermissionConfigChange:', permissionConfig);
-        setAdvancedSchemaInfo(prev => {
-            const newState = {
-                ...prev,
-                permissionInfo: permissionConfig
-            };
-            onAdvancedChange(newState);
-            return newState;
-        });
-    }, [onAdvancedChange]);
-
-    const onCustomizeConfigChange = useCallback((customizeConfig: ICustomizationInfo) => {
-        setAdvancedSchemaInfo(prev => {
-            const newState = {
-                ...prev,
-                customizationInfo: customizeConfig
-            };
-            onAdvancedChange(newState);
-            return newState;
-        });
-    }, [onAdvancedChange]);
+    const onNotificationConfigChange = useCallback((notificationInfo: INotification) => updateSection({ notificationInfo }), [updateSection]);
+    const onPermissionConfigChange = useCallback((permissionInfo: IpermissionInfo) => updateSection({ permissionInfo }), [updateSection]);
+    const onCustomizeConfigChange = useCallback((customizationInfo: ICustomizationInfo) => updateSection({ customizationInfo }), [updateSection]);
 
     const NotificatinComponent = useMemo(() => (
         <NotificationConfig

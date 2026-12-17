@@ -18,7 +18,7 @@ export default function NotificationTestDialog({ id, close }: { id: string; clos
     finally { setBusy(false); }
   };
   return <Dialog open onClose={busy ? undefined : close} fullWidth maxWidth="sm" aria-labelledby="notification-test-title">
-    <DialogTitle id="notification-test-title">测试企业应用通知</DialogTitle><DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '12px !important' }}>
+    <DialogTitle id="notification-test-title">测试企业应用通知</DialogTitle><DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Alert severity="info">预览不访问消息平台、不发送消息。测试仅支持单个明确接收人，请勿填写全员或群组。</Alert>
       <TextField required label="接收人平台ID / 飞书邮箱" value={receiver} onChange={event => { setReceiver(event.target.value.trim()); setPreview(undefined); setConfirmed(false); setSent(false); }} />
       {message && <Alert severity={sent ? 'success' : 'info'}>{message}</Alert>}

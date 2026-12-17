@@ -270,11 +270,26 @@ class UserDetailView(BaseView):
             return api_response(-1, "Internal Server Error", {})
         return api_response(0, "", {})
 
+class MyMenuPermissionsView(BaseView):
+    def get(self, request):
+        from service.permission.menu_permission import permissions, CATALOG
+        tenant, user = request.META.get('HTTP_TENANTID'), request.META.get('HTTP_USERID')
+        if not user:
+            return api_response(-1, '请先登录', {})
+        from apps.account.models import User
+        current_type = User.objects.filter(tenant_id=tenant, id=user, is_active=True).values_list('type', flat=True).first()
+        return api_response(0, '', {'permissions': sorted(permissions(tenant, user)),
+            'user_type': current_type or 'normal',
+            'catalog': [{'key': key, 'label': label} for key, label in CATALOG.items()]})
+
+
 class RoleView(BaseView):
     post_schema = Schema({
         'name': And(str, lambda n: n != ''),
         Optional('description'): str,
         Optional('label'): str,
+        Optional('kind'): And(str, lambda value: value in ('ticket', 'menu')),
+        Optional('menu_permissions'): [str],
     })
 
     delete_schema = Schema({
@@ -296,7 +311,7 @@ class RoleView(BaseView):
         role_ids = request_data.get('role_ids', '')
         tenant_id = request.META.get('HTTP_TENANTID')
         try:
-            result = account_role_service_ins.get_role_list(tenant_id, search_value, role_ids, page, per_page)
+            result = account_role_service_ins.get_role_list(tenant_id, search_value, role_ids, page, per_page, kind=request_data.get('kind', 'ticket'))
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
         except Exception as e:
@@ -327,7 +342,7 @@ class RoleView(BaseView):
         creator_id = request.META.get('HTTP_USERID')
         try:
             role_id = account_role_service_ins.add_role(name=name, description=description, label=label, tenant_id=tenant_id,
-                                                         creator_id=creator_id)
+                                                         creator_id=creator_id, kind=request_data_dict.get('kind', 'ticket'), menu_permissions=request_data_dict.get('menu_permissions', []))
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
         except Exception:
@@ -350,6 +365,8 @@ class RoleView(BaseView):
         role_id_list = request_data_dict.get('role_id_list')
         operator_id = request.META.get('HTTP_USERID')
         try:
+            for role_id in role_id_list:
+                account_role_service_ins.get_role_detail(role_id, request.META.get('HTTP_TENANTID'))
             account_role_service_ins.batch_delete_role(role_id_list, operator_id)
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
@@ -363,6 +380,8 @@ class RoleDetailView(BaseView):
         'name': And(str, lambda n: n != '', error='name is need'),
         Optional('description'): str,
         Optional('label'): str,
+        Optional('kind'): And(str, lambda value: value in ('ticket', 'menu')),
+        Optional('menu_permissions'): [str],
     })
 
     @user_permission_check("admin")
@@ -376,7 +395,7 @@ class RoleDetailView(BaseView):
         """
         role_id = kwargs.get('role_id')
         try:
-            result = account_role_service_ins.get_role_detail(role_id)
+            result = account_role_service_ins.get_role_detail(role_id, request.META.get('HTTP_TENANTID'))
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
         except Exception:
@@ -400,7 +419,7 @@ class RoleDetailView(BaseView):
         label = request_data_dict.get('label', {})
         tenant_id = request.META.get('HTTP_TENANTID')
         try:
-            account_role_service_ins.update_role(tenant_id, role_id, name, description, label)
+            account_role_service_ins.update_role(tenant_id, role_id, name, description, label, kind=request_data_dict.get('kind'), menu_permissions=request_data_dict.get('menu_permissions'))
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
         except Exception as e:
@@ -420,6 +439,7 @@ class RoleDetailView(BaseView):
         role_id = kwargs.get('role_id')
         operator_id = request.META.get('HTTP_USERID')
         try:
+            account_role_service_ins.get_role_detail(role_id, request.META.get('HTTP_TENANTID'))
             account_role_service_ins.delete_role(role_id, operator_id)
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
@@ -443,7 +463,7 @@ class SimpleRolesView(BaseView):
         role_ids = request_data.get('role_ids', '')
         tenant_id = request.META.get('HTTP_TENANTID')
         try:
-            result = account_role_service_ins.get_role_list(tenant_id, search_value, role_ids, page, per_page, True)
+            result = account_role_service_ins.get_role_list(tenant_id, search_value, role_ids, page, per_page, True, kind=request_data.get('kind', 'ticket'))
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
         except Exception as e:
@@ -756,7 +776,7 @@ class RoleUserView(BaseView):
         :return:
         """
         role_id = kwargs.get('role_id', '')
-        creator = request.user.username
+        creator = request.META.get('HTTP_USERID')
         json_str = request.body.decode('utf-8')
         request_data_dict = json.loads(json_str)
         user_id_list = request_data_dict.get('user_ids', [])
@@ -861,6 +881,8 @@ class SimpleUsersView(BaseView):
         user_ids = request_data.get('user_ids', '')
         tenant_id = request.META.get('HTTP_TENANTID')
         try:
+            if request_data.get('options_only') == '1':
+                return api_response(0, '', account_user_service_ins.get_user_options(tenant_id, search_value, user_ids, page, per_page))
             result = account_user_service_ins.get_user_list(tenant_id, search_value, user_ids, dept_id, page, per_page, simple=True)
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
@@ -901,7 +923,9 @@ class ApplicationView(BaseView):
         per_page = int(request_data.get('per_page', 10)) if request_data.get('per_page', 10) else 10
         type = request_data.get('type', 'all')
         try:
-            result = account_application_service_ins.get_application_list(tenant_id, search_value, app_ids, page, per_page, type=type)
+            from apps.account.models import User
+            delegated = request.META.get('HTTP_APPNAME') == 'loonflow' and not User.objects.filter(tenant_id=tenant_id, id=request.META.get('HTTP_USERID'), type='admin').exists()
+            result = account_application_service_ins.get_application_list(tenant_id, search_value, app_ids, page, per_page, type=type, exclude_admin=delegated)
         except CustomCommonException as e:
             return api_response(-1, str(e), {})
         except Exception:

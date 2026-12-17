@@ -159,6 +159,7 @@ class TicketUserService(BaseService):
                     if len(assignee_node_id_list) == 0:
                         ticket_user_record.as_assignee = False
                         ticket_user_record.assignee_node_ids = ''
+                    ticket_user_record.assignee_node_ids = ','.join(assignee_node_id_list)
                     ticket_user_record.save()
             
             target_assignee_record = TicketUser.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, user_id=target_assignee_id)

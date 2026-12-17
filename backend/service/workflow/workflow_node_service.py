@@ -11,6 +11,23 @@ logger = logging.getLogger("django")
 
 
 class WorkflowNodeService(BaseService):
+    @staticmethod
+    def validate_ticket_roles(tenant_id, node_info_list):
+        from apps.account.models import Role
+        from uuid import UUID
+        ids = set()
+        for node in node_info_list:
+            props = node.get('props') or {}
+            if props.get('assignee_type') != 'roles':
+                continue
+            try:
+                ids.update(str(UUID(value.strip())) for value in (props.get('assignee') or '').split(',') if value.strip())
+            except (ValueError, TypeError, AttributeError):
+                raise CustomCommonException('审批角色标识无效')
+        valid = {str(value) for value in Role.objects.filter(tenant_id=tenant_id, id__in=ids, kind='ticket').values_list('id', flat=True)}
+        if ids != valid:
+            raise CustomCommonException('审批节点只能选择本组织的工单角色')
+
     @classmethod
     def add_workflow_node(cls, operator_id: str, tenant_id: str, workflow_id: str, version_id: str, node_info_list: list, component_info_list: list) -> dict:
         """
@@ -23,6 +40,7 @@ class WorkflowNodeService(BaseService):
         :return:
         """
         # since we need get each record's id,  have to insert record one by one
+        cls.validate_ticket_roles(tenant_id, node_info_list)
         exist_field_key_list = []
         for component_info in component_info_list:
             if component_info.get("type") == 'row':
@@ -181,6 +199,7 @@ class WorkflowNodeService(BaseService):
         :param component_info_list: for removing deleted component's field permissions
         :return:
         """
+        cls.validate_ticket_roles(tenant_id, node_info_list)
         exist_field_key_list = []
         for component_info in component_info_list:
             if component_info.get("type") == 'row':
@@ -311,4 +330,3 @@ class WorkflowNodeService(BaseService):
 
 
 workflow_node_service_ins = WorkflowNodeService()
-    

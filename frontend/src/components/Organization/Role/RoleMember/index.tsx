@@ -73,7 +73,7 @@ export function RoleMember({ open, roleId, roleName, onClose }: RoleMemberProps)
             setLoading(true);
             // 这里需要根据实际API调整，假设有一个获取角色成员的API
             // 暂时使用getSimpleUsers，实际应该调用获取角色成员的API
-            const res = await getRoleUserList(roleId, '', page + 1, perPage);
+            const res = await getRoleUserList(roleId, searchKey, page, perPage);
             setMemberList(res.data.userInfoList);
             setTotal(res.data.total);
         } catch (error: any) {
@@ -81,19 +81,8 @@ export function RoleMember({ open, roleId, roleName, onClose }: RoleMemberProps)
         } finally {
             setLoading(false);
         }
-    }, [roleId, page, perPage, showMessage]);
+    }, [roleId, searchKey, page, perPage, showMessage]);
 
-
-
-    useEffect(() => {
-        const handleSearchMemberList = async () => {
-            if (!roleId) return;
-            const res = await getRoleUserList(roleId, searchKey, page + 1, perPage);
-            setMemberList(res.data.userInfoList);
-            setTotal(res.data.total);
-        };
-        handleSearchMemberList();
-    }, [roleId, searchKey, page, perPage]);
 
 
     // 获取所有用户列表（用于添加成员）
@@ -154,7 +143,9 @@ export function RoleMember({ open, roleId, roleName, onClose }: RoleMemberProps)
         if (!memberToDelete) return;
 
         try {
-            await deleteRoleUser(roleId, [memberToDelete.id]);
+            const result = await deleteRoleUser(roleId, [memberToDelete.id]);
+            if (result.code !== 0) throw new Error(result.msg);
+            window.dispatchEvent(new Event('menu-permissions-changed'));
             showMessage(t('role.deleteMemberSuccess'), 'success');
             fetchMemberList(); // 刷新列表
         } catch (error: any) {
@@ -199,7 +190,9 @@ export function RoleMember({ open, roleId, roleName, onClose }: RoleMemberProps)
         }
 
         try {
-            await addRoleUser(roleId, selectedUsers);
+            const result = await addRoleUser(roleId, selectedUsers);
+            if (result.code !== 0) throw new Error(result.msg);
+            window.dispatchEvent(new Event('menu-permissions-changed'));
             showMessage(t('common.addSuccess'), 'success');
             setShowAddDialog(false);
             setSelectedUsers([]);

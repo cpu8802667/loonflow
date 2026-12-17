@@ -33,6 +33,11 @@ class WorkflowDraftsView(BaseView):
     @user_permission_check('workflow_admin')
     def get(self, request):
         drafts = owned(request).order_by('-updated_at')
+        if request.GET.get('draft_id'):
+            try:
+                drafts = drafts.filter(id=uuid.UUID(request.GET['draft_id']))
+            except ValueError:
+                return response(-1, msg='Invalid draft id', status=400)
         source = request.GET.get('source_workflow_id')
         if source:
             try:
@@ -52,6 +57,21 @@ class WorkflowDraftsView(BaseView):
 
 
 class WorkflowDraftDetailView(BaseView):
+    @user_permission_check('workflow_admin')
+    def delete(self, request, draft_id):
+        with transaction.atomic():
+            draft = owned(request).select_for_update().filter(id=draft_id, archived=False).first()
+            if not draft:
+                return response(-1, msg='草稿不存在或已删除', status=404)
+            expected = json.loads(request.body or '{}').get('revision')
+            if type(expected) is not int or expected != draft.revision:
+                return response(-1, msg='草稿已更新，请刷新后再删除', status=409)
+            # Keep a tombstone so an open editor cannot recreate a deleted draft.
+            draft.archived = True
+            draft.revision += 1
+            draft.save(update_fields=['archived', 'revision', 'updated_at'])
+        return response()
+
     @user_permission_check('workflow_admin')
     def get(self, request, draft_id):
         draft = owned(request).filter(id=draft_id).first()

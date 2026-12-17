@@ -7,3 +7,7 @@
    new_update_workflow
    workflow_version
    workflow_drafts
+   inline_table
+   field_visibility
+   sensitive_field
+   branch_conditions

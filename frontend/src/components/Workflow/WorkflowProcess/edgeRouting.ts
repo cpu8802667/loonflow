@@ -42,6 +42,10 @@ function congestion(a: Point, b: Point, used: Segment[]) {
         } else if (a.x === b.x && c.x === d.x) {
             const gap = Math.abs(a.x - c.x);
             if (gap < 24) cost += overlap(a.y, b.y, c.y, d.y) * 14 * (1 - gap / 24);
+        } else if (a.y === b.y && c.x === d.x) {
+            if (c.x > Math.min(a.x, b.x) && c.x < Math.max(a.x, b.x) && a.y > Math.min(c.y, d.y) && a.y < Math.max(c.y, d.y)) cost += 65;
+        } else if (a.x === b.x && c.y === d.y) {
+            if (a.x > Math.min(c.x, d.x) && a.x < Math.max(c.x, d.x) && c.y > Math.min(a.y, b.y) && c.y < Math.max(a.y, b.y)) cost += 65;
         }
     }
     return cost;
@@ -135,18 +139,27 @@ export function routeWorkflowEdges(nodes: Node[], edges: Edge[]): Map<string, Ed
     const byId = new Map(nodes.map(node => [node.id, node]));
     const rects = nodes.map(node => { const size = dimensions(node); return { left: node.position.x - 12, right: node.position.x + size.width + 12,
         top: node.position.y - 12, bottom: node.position.y + size.height + 12 }; });
-    const used: Segment[] = [], routes = new Map<string, EdgeRoute>();
+    const routed: { source: string; target: string; segments: Segment[] }[] = [];
+    const routes = new Map<string, EdgeRoute>();
     const labels: { x: number; y: number; width: number }[] = [];
-    const returnLanes = { top: 0, bottom: 0 };
+    const returnLanes = { top: 0, bottom: 0, left: 0, right: 0 };
+    const portLanes = new Map<string, number>();
     const ordered = [...edges].sort((a, b) => Number((a.data?.properties as any)?.type === 'reject') -
         Number((b.data?.properties as any)?.type === 'reject') || a.id.localeCompare(b.id));
     ordered.forEach((edge, index) => {
         const source = byId.get(edge.source), target = byId.get(edge.target);
         if (!source || !target) return;
+        // Shared trunks at a fork/merge are intentional. Penalising them forces
+        // sibling branches into unnecessarily long, crossing detours.
+        const used = routed.filter(route => (route.source !== edge.source && route.target !== edge.target)
+            || (route.source === edge.source && route.target === edge.target)).flatMap(route => route.segments);
         const sourceSide = edge.sourceHandle || 'top', targetSide = edge.targetHandle || 'top';
         const start = anchor(source, sourceSide), end = anchor(target, targetSide);
         // Different escape lengths separate connections sharing the same handle.
-        const distance = 20 + index * 3;
+        const port = `${edge.source}:${sourceSide}`;
+        const portLane = portLanes.get(port) || 0;
+        portLanes.set(port, portLane + 1);
+        const distance = 20 + portLane * 8;
         const escapedStart = escape(start, sourceSide, distance), escapedEnd = escape(end, targetSide, distance);
         let middle: Point[] | null = null;
         // Keep common return-to-start lines in clean, separate outer channels.
@@ -155,10 +168,15 @@ export function routeWorkflowEdges(nodes: Node[], edges: Edge[]): Map<string, Ed
             const side = sourceSide;
             const lane = returnLanes[side]++;
             const sign = side === 'top' ? -1 : 1;
-            const outer = side === 'top' ? Math.min(...rects.map(rect => rect.top)) : Math.max(...rects.map(rect => rect.bottom));
-            const corridor = outer + sign * (28 + lane * 28);
             const sourceOffset = start.x + lane * 18;
             const targetOffset = end.x - lane * 18;
+            // Only obstacles within this return line's horizontal span affect its
+            // outer channel. Moving an unrelated node on the right must not move it.
+            const left = Math.min(start.x, end.x, sourceOffset, targetOffset) - 12;
+            const right = Math.max(start.x, end.x, sourceOffset, targetOffset) + 12;
+            const relevant = rects.filter(rect => rect.right >= left && rect.left <= right);
+            const outer = side === 'top' ? Math.min(...relevant.map(rect => rect.top)) : Math.max(...relevant.map(rect => rect.bottom));
+            const corridor = outer + sign * (28 + lane * 28);
             const candidate = [start, { x: start.x, y: start.y + sign * 16 },
                 { x: sourceOffset, y: start.y + sign * 16 }, { x: sourceOffset, y: corridor },
                 { x: targetOffset, y: corridor }, { x: targetOffset, y: end.y + sign * 16 },
@@ -167,11 +185,35 @@ export function routeWorkflowEdges(nodes: Node[], edges: Edge[]): Map<string, Ed
                 { left: rect.left + 12, right: rect.right - 12, top: rect.top + 12, bottom: rect.bottom - 12 })));
             if (clear) middle = candidate;
         }
+        // Top-to-bottom layouts keep feedback in left/right side channels.
+        if (!middle && sourceSide === targetSide && (sourceSide === 'left' || sourceSide === 'right')
+            && (source.position.y >= target.position.y || (edge.data?.properties as any)?.type === 'reject')) {
+            const lane = returnLanes[sourceSide]++, sign = sourceSide === 'left' ? -1 : 1;
+            const sourceOffset = start.y + lane * 18, targetOffset = end.y - lane * 18;
+            const top = Math.min(start.y, end.y, sourceOffset, targetOffset) - 12;
+            const bottom = Math.max(start.y, end.y, sourceOffset, targetOffset) + 12;
+            const relevant = rects.filter(rect => rect.bottom >= top && rect.top <= bottom);
+            const outer = sourceSide === 'left' ? Math.min(...relevant.map(rect => rect.left)) : Math.max(...relevant.map(rect => rect.right));
+            const corridor = outer + sign * (36 + lane * 32);
+            const candidate = [start, { x: start.x + sign * 16, y: start.y },
+                { x: start.x + sign * 16, y: sourceOffset }, { x: corridor, y: sourceOffset },
+                { x: corridor, y: targetOffset }, { x: end.x + sign * 16, y: targetOffset },
+                { x: end.x + sign * 16, y: end.y }, end];
+            if (candidate.slice(1).every((point, i) => !rects.some(rect => crossesRect(candidate[i], point,
+                { left: rect.left + 12, right: rect.right - 12, top: rect.top + 12, bottom: rect.bottom - 12 })))) middle = candidate;
+        }
+        // Adjacent ranks need a short, predictable fork, not a whole-canvas search.
+        if (!middle && sourceSide === 'bottom' && targetSide === 'top' && escapedStart.y <= escapedEnd.y) {
+            const middleY = (escapedStart.y + escapedEnd.y) / 2 + portLane * 8;
+            const candidate = [escapedStart, { x: escapedStart.x, y: middleY }, { x: escapedEnd.x, y: middleY }, escapedEnd];
+            const clear = candidate.slice(1).every((point, i) => !rects.some(rect => crossesRect(candidate[i], point, rect)));
+            if (clear && !candidate.slice(1).some((point, i) => congestion(candidate[i], point, used) > 150)) middle = candidate;
+        }
         if (!middle) middle = findPath(escapedStart, escapedEnd, rects, used, index);
         if (!middle) return; // Fall back to React Flow's smooth path for overlapping/invalid node geometry.
         const points = simplify([start, ...middle, end]);
         const segments = points.slice(1).map((point, i) => [points[i], point] as Segment);
-        used.push(...segments);
+        routed.push({ source: edge.source, target: edge.target, segments });
         const name = String((edge.data?.properties as any)?.name || '');
         const width = Math.max(30, Array.from(name).length * 12);
         const candidates = segments.map(([a, b]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,

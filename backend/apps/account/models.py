@@ -63,7 +63,7 @@ class UserManager(BaseUserManager):
         tenant_queryset = Tenant.objects.filter(id='00000000-0000-0000-0000-000000000001').first()
         if not tenant_queryset:
             # default_tenant = Tenant(id=1, name="loonflow", domain="loonapp.com")
-            tenant_name = os.environ.get('TENANT_NAME', 'loonapp')
+            tenant_name = os.environ.get('TENANT_NAME', 'Aioflow Local')
             tenant_domain = os.environ.get('TENANT_DOMAIN', 'loonapp.com')
             
             default_tenant = Tenant(name=tenant_name, domain=tenant_domain, id='00000000-0000-0000-0000-000000000001')
@@ -202,6 +202,8 @@ class Role(BaseCommonModel):
     """
     name = models.CharField("role name", max_length=50, null=False, default="")
     description = models.CharField("role description", max_length=200, null=False, default='')
+    kind = models.CharField(max_length=16, choices=[('ticket', 'ticket'), ('menu', 'menu')], default='ticket')
+    menu_permissions = models.JSONField(default=list, blank=True)
     label = models.CharField("label", max_length=50, blank=True, default="",
                              help_text="label info,you can use set a json data include role info id in your internal system")
 

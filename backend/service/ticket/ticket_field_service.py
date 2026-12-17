@@ -1,3 +1,4 @@
+from service.ticket.sensitive_field import encrypt_value, masked_value
 import json
 import logging
 import re
@@ -5,6 +6,10 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from decimal import InvalidOperation
+from django.core.validators import DecimalValidator
+from django.core.exceptions import ValidationError
+from service.exception.custom_common_exception import CustomCommonException
 from urllib.parse import parse_qsl, urlparse, urlencode, urlunparse
 
 import requests
@@ -26,6 +31,20 @@ from service.common.datetime_timezone_util import (
 
 logger = logging.getLogger('django')
 
+
+def coerce_custom_field_number_value(value, field_name):
+    if value is None or value == '':
+        return None
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        number = Decimal(str(value))
+        model_field = TicketCustomField._meta.get_field('number_value')
+        DecimalValidator(model_field.max_digits, model_field.decimal_places)(number)
+        return number
+    except (InvalidOperation, ValueError, TypeError, ValidationError):
+        raise CustomCommonException(f'字段“{field_name}”请输入有效数字：整数部分最多10位，小数部分最多10位')
+
 # Match src="/api/..." or href='/api/...' in rich text HTML for ticket upload URLs.
 _TICKET_UPLOAD_HTML_ATTR_RE = re.compile(
     r'(?P<attr>\b(?:src|href)\s*=\s*)(?P<q>["\'])(?P<path>/api/v1\.0/tickets/[^"\']+)(?P=q)',
@@ -46,6 +65,8 @@ class TicketFieldService(BaseService):
         """
         if field_type in ["text", "select", "cascade", "user", "department", "field", "radio", "checkbox"]:
             return "common_value"
+        elif field_type == 'inline_table':
+            return 'json_value'
         elif field_type == "number":
             return "number_value"
         elif field_type == "date":
@@ -54,7 +75,7 @@ class TicketFieldService(BaseService):
             return "datetime_value"
         elif field_type == "time":
             return "time_value"
-        elif field_type in ["richtext", "textarea", "file"]:
+        elif field_type in ["richtext", "textarea", "file", "sensitive"]:
             return "rich_text_value"
 
     @classmethod
@@ -285,6 +306,12 @@ class TicketFieldService(BaseService):
         ticket_obj_queryset = TicketCustomField.objects.filter(ticket_id=ticket_id, tenant_id=tenant_id).all()
         result_dict = {}
         for ticket_custom_field in ticket_obj_queryset:
+            if ticket_custom_field.field_type == 'sensitive':
+                result_dict[ticket_custom_field.field_key] = masked_value(ticket_custom_field.rich_text_value)
+                continue
+            if ticket_custom_field.field_type == 'inline_table':
+                result_dict[ticket_custom_field.field_key] = ticket_custom_field.json_value or {'rows': []}
+                continue
             if ticket_custom_field.field_type in ("text", "select", "cascade", "user", "department"):
                 result_dict[ticket_custom_field.field_key] = ticket_custom_field.common_value
             elif ticket_custom_field.field_type == "file":
@@ -399,6 +426,10 @@ class TicketFieldService(BaseService):
         """
         result_dict = {}
         ticket_custom_field_obj = TicketCustomField.objects.get(ticket_id=ticket_id, tenant_id=tenant_id, field_key=field_key)
+        if ticket_custom_field_obj.field_type == 'sensitive':
+            return masked_value(ticket_custom_field_obj.rich_text_value)
+        if ticket_custom_field_obj.field_type == 'inline_table':
+            return ticket_custom_field_obj.json_value or {'rows': []}
         if ticket_custom_field_obj.field_type in ("text", "select", "cascade", "user"):
             result_dict[ticket_custom_field_obj.field_key] = ticket_custom_field_obj.common_value
         elif ticket_custom_field_obj.field_type == "file":
@@ -415,7 +446,7 @@ class TicketFieldService(BaseService):
         return result_dict[field_key]
 
     @classmethod
-    def update_ticket_fields(cls, tenant_id: str, ticket_id:str, operator_id: str, workflow_id: str, version_id: str, field_info_dict: dict) -> bool:
+    def update_ticket_fields(cls, tenant_id: str, ticket_id:str, operator_id: str, workflow_id: str, version_id: str, field_info_dict: dict, draft=False, required_fields=()) -> bool:
         """
         add ticket custom field record
         :param tenant_id:
@@ -433,10 +464,15 @@ class TicketFieldService(BaseService):
 
         workflow_custom_field_queryset = workflow_component_service_ins.get_workflow_custom_fields(tenant_id, workflow_id, version_id)
         field_key_type_dict = {}
+        field_names = {}
+        field_props = {}
         for workflow_custom_field in workflow_custom_field_queryset:
             field_key_type_dict[workflow_custom_field['component_key']] = workflow_custom_field['type']
+            field_names[workflow_custom_field['component_key']] = workflow_custom_field.get('component_name') or workflow_custom_field['component_key']
+            field_props[workflow_custom_field['component_key']] = workflow_custom_field.get('props') or {}
         
         need_update_field_value_list, need_add_field_value_list = [], []
+        source_fields = {key: value for key, value in field_info_dict.items() if field_key_type_dict.get(key) != 'sensitive'}
         ticket_custom_field_queryset = TicketCustomField.objects.filter(ticket_id=ticket_id, tenant_id=tenant_id).all()
         exist_field_key_list = [ticket_custom_field.field_key for ticket_custom_field in ticket_custom_field_queryset]
         for field_key in field_info_dict.keys():
@@ -446,7 +482,34 @@ class TicketFieldService(BaseService):
                 continue
             raw_value = field_info_dict.get(field_key)
             field_type = field_key_type_dict.get(field_key)
-            if field_type == 'file' and isinstance(raw_value, list):
+            if field_type == 'sensitive':
+                if isinstance(raw_value, dict) and set(raw_value) in ({'sensitive_set'}, {'sensitiveSet'}):
+                    if not draft and field_key in required_fields and not TicketCustomField.objects.filter(
+                            tenant_id=tenant_id, ticket_id=ticket_id, field_key=field_key, field_type='sensitive').exclude(rich_text_value__in=['', None]).exists():
+                        raise CustomCommonException('敏感字段不能为空')
+                    continue
+                if raw_value is None:
+                    if not draft and field_key in required_fields and not TicketCustomField.objects.filter(
+                            tenant_id=tenant_id, ticket_id=ticket_id, field_key=field_key, field_type='sensitive').exclude(rich_text_value__in=['', None]).exists():
+                        raise CustomCommonException('敏感字段不能为空')
+                    continue
+                if raw_value == '' and field_key in exist_field_key_list:
+                    if not draft and field_key in required_fields and not TicketCustomField.objects.filter(
+                            tenant_id=tenant_id, ticket_id=ticket_id, field_key=field_key, field_type='sensitive', rich_text_value__isnull=False).exclude(rich_text_value='').exists():
+                        raise CustomCommonException('敏感字段不能为空')
+                    continue
+                if not isinstance(raw_value, str):
+                    raise CustomCommonException('敏感字段必须为文本')
+                if not draft and field_key in required_fields and raw_value == '':
+                    raise CustomCommonException('敏感字段不能为空')
+                store_value = encrypt_value(raw_value, tenant_id, ticket_id, field_key) if raw_value else ''
+            elif field_type == 'inline_table':
+                from service.ticket.inline_table_service import normalize_table, resolve_external
+                table = normalize_table(raw_value, field_props[field_key], required=field_key in required_fields, draft=draft, tenant_id=tenant_id, ticket_id=ticket_id)
+                if not draft:
+                    table = resolve_external(table, field_props[field_key], cls.json_safe_ticket_fields(source_fields), cls.fetch_external_data_source_value, field_key)
+                store_value = table
+            elif field_type == 'file' and isinstance(raw_value, list):
                 # remove token and timestamp from file_path
                 new_value = []
                 for item in raw_value:
@@ -459,7 +522,9 @@ class TicketFieldService(BaseService):
                 store_value = ','.join(str(x) for x in raw_value)
             else:
                 store_value = raw_value
-            if field_type == 'date':
+            if field_type == 'number':
+                store_value = coerce_custom_field_number_value(store_value, field_names[field_key])
+            elif field_type == 'date':
                 store_value = coerce_custom_field_date_value(store_value)
             elif field_type == 'datetime':
                 store_value = coerce_custom_field_datetime_value(store_value)
@@ -472,7 +537,10 @@ class TicketFieldService(BaseService):
         for need_update_field_value in need_update_field_value_list:
             field_key = list(need_update_field_value.keys())[0]
             field_value_column = cls.get_field_value_column(field_key_type_dict.get(field_key))
-            TicketCustomField.objects.filter(ticket_id=ticket_id, tenant_id=tenant_id, field_key=field_key).update(**{field_value_column: need_update_field_value[field_key]})
+            updates = {field_value_column: need_update_field_value[field_key]}
+            if field_key_type_dict.get(field_key) == 'sensitive':
+                updates.update(field_type='sensitive', common_value=None)
+            TicketCustomField.objects.filter(ticket_id=ticket_id, tenant_id=tenant_id, field_key=field_key).update(**updates)
 
         for need_add_field_value in need_add_field_value_list:
             field_key = list(need_add_field_value.keys())[0]

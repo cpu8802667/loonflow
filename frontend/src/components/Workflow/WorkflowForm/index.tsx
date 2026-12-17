@@ -21,6 +21,7 @@ import ComponentProperties from './ComponentProperties';
 import FormDesign from './FormDesign';
 import FormPreview from './FormPreview';
 import RenderFormComponent from './RenderFormComponent';
+import { supportsInlineTableColumn } from './inlineTableComponents';
 
 
 interface WorkflowFormProps {
@@ -33,11 +34,13 @@ function WorkflowForm({ onFormSchemaChange, formSchema }: WorkflowFormProps) {
     const { t } = useTranslation();
     const [formSchemaInfo, setFormSchemaInfo] = useState<IFormSchema>(formSchema);
     const [selectedComponent, setSelectedComponent] = useState<IWorkflowComponent | IWorkflowComponentRow | null>(null);
+    const [selectedInlineColumnKey, setSelectedInlineColumnKey] = useState<string>();
     const [isDragging, setIsDragging] = useState(false);
     const [dragOver, setDragOver] = useState(false);
     const [isMoving, setIsMoving] = useState(false);
     const [movingComponent, setMovingComponent] = useState<string | null>(null);
     const [activeTab, setActiveTab] = useState(0); // 0: 设计, 1: 预览
+    const editingInlineTable = activeTab === 0 && selectedComponent?.type === 'inline_table';
     const generateId = () => `temp_${uuidv4()}`;
 
 
@@ -147,6 +150,10 @@ function WorkflowForm({ onFormSchemaChange, formSchema }: WorkflowFormProps) {
     };
 
     const handleComponentUpdate = (updatedComponent: IWorkflowComponent | IWorkflowComponentRow) => {
+        if (updatedComponent.type === 'inline_table') {
+            const props = { ...updatedComponent.props }; delete props.value; delete props.defaultValue;
+            updatedComponent = { ...updatedComponent, props };
+        }
         function updateInList(list: (IWorkflowComponentRow | IWorkflowComponent)[]): (IWorkflowComponentRow | IWorkflowComponent)[] {
             return list.map(comp => {
                 if (comp.id === updatedComponent.id) {
@@ -190,12 +197,19 @@ function WorkflowForm({ onFormSchemaChange, formSchema }: WorkflowFormProps) {
                             {category.title}
                         </Typography>
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                            {category.components.map((template) => (
+                            {category.components.map((template) => {
+                                const disabled = editingInlineTable && !supportsInlineTableColumn(template.type);
+                                return (
                                 <Card
                                     key={template.type}
+                                    aria-disabled={disabled}
+                                    title={disabled ? '此组件不支持放入内联表，选中其他组件或添加行后恢复' : template.componentName}
                                     sx={{
-                                        cursor: 'grab',
-                                        '&:hover': {
+                                        cursor: disabled ? 'not-allowed' : 'grab',
+                                        color: disabled ? 'text.disabled' : 'text.primary',
+                                        bgcolor: disabled ? 'action.disabledBackground' : 'background.paper',
+                                        opacity: disabled ? 0.5 : 1,
+                                        '&:hover': disabled ? {} : {
                                             boxShadow: 2,
                                             backgroundColor: 'action.hover'
                                         },
@@ -207,11 +221,12 @@ function WorkflowForm({ onFormSchemaChange, formSchema }: WorkflowFormProps) {
                                         boxSizing: 'border-box',
                                         minHeight: '40px',
                                     }}
-                                    draggable
-                                    onDragStart={(e) => handleDragStart(e, template)}
+                                    draggable={!disabled}
+                                    onDragStart={(e) => { if (disabled) { e.preventDefault(); return; } handleDragStart(e, template); }}
+                                    onDragEnd={() => { setIsDragging(false); setDragOver(false); }}
                                 >
                                     <Box sx={{
-                                        color: 'primary.main',
+                                        color: disabled ? 'text.disabled' : 'primary.main',
                                         mr: 0.5,
                                         display: 'flex',
                                         alignItems: 'center'
@@ -224,7 +239,7 @@ function WorkflowForm({ onFormSchemaChange, formSchema }: WorkflowFormProps) {
                                         {template.componentName}
                                     </Typography>
                                 </Card>
-                            ))}
+                            ); })}
                         </Box>
                     </Box>
                 ))}
@@ -258,7 +273,7 @@ function WorkflowForm({ onFormSchemaChange, formSchema }: WorkflowFormProps) {
                         isMoving={isMoving}
                         movingComponent={movingComponent}
                         onFormSchemaChange={handleFormSchemaChange}
-                        onSelectedComponentChange={setSelectedComponent}
+                        onSelectedComponentChange={component => { setSelectedComponent(component); setSelectedInlineColumnKey(undefined); }}
                         onIsDraggingChange={setIsDragging}
                         onDragOverChange={setDragOver}
                         onIsMovingChange={setIsMoving}
@@ -266,7 +281,11 @@ function WorkflowForm({ onFormSchemaChange, formSchema }: WorkflowFormProps) {
                         generateId={generateId}
                         generateUniqueFieldKey={generateUniqueFieldKey}
                         generateUniqueOptionKey={generateUniqueOptionKey}
-                        renderFieldComponent={(component, handleComponentUpdate) => <RenderFormComponent component={component} handleComponentUpdate={handleComponentUpdate} />}
+                        renderFieldComponent={(component, update) => <RenderFormComponent component={component} handleComponentUpdate={next => {
+                            update(next);
+                            setSelectedComponent(next);
+                        }} designMode selectedInlineColumnKey={selectedComponent?.id === component.id ? selectedInlineColumnKey : undefined}
+                          onSelectInlineColumn={(table, key) => { setSelectedComponent(table); setSelectedInlineColumnKey(key); }} />}
                     />
                 ) : (
                     <FormPreview
@@ -288,6 +307,8 @@ function WorkflowForm({ onFormSchemaChange, formSchema }: WorkflowFormProps) {
                         component={selectedComponent}
                         onUpdate={handleComponentUpdate}
                         formSchema={formSchemaInfo}
+                        selectedInlineColumnKey={selectedInlineColumnKey}
+                        onInlineColumnBack={() => setSelectedInlineColumnKey(undefined)}
                     />
                 ) : (
                     <Typography variant="body2" color="text.secondary">
@@ -301,4 +322,4 @@ function WorkflowForm({ onFormSchemaChange, formSchema }: WorkflowFormProps) {
 
 
 
-export default WorkflowForm; 
+export default WorkflowForm;

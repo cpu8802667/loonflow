@@ -1,6 +1,8 @@
 import { IApiResponse } from "./common";
 
 export interface IRoleResEntity {
+    kind: 'menu' | 'ticket';
+    menuPermissions?: string[];
     id: string;
     label: string;
     createdAt: string;

@@ -2,7 +2,7 @@ import { Close } from '@mui/icons-material';
 import { Box, Button, IconButton } from '@mui/material';
 import { CompositeDecorator, ContentState, Editor, EditorState as EditorStateClass, Modifier, SelectionState } from 'draft-js';
 import 'draft-js/dist/Draft.css';
-import React, { useRef } from 'react';
+import React, { useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 
@@ -69,6 +69,7 @@ function TagSpan(props: any) {
             <span>{label}</span>
             <IconButton
                 size="small"
+                aria-label={`移除字段${keyMatch?.[1] || ''}`}
                 onClick={handleDelete}
                 onMouseDown={handleDelete}
                 sx={{
@@ -128,26 +129,33 @@ export default function TemplateEditor({ value, onChange, availableFields, place
             : EditorStateClass.createEmpty(createDecorator(availableFields))
     );
 
-    const handleDeleteField = React.useCallback((tagText: string, start: number, end: number) => {
-        const contentState = editorState.getCurrentContent();
+    const stateRef = useRef(editorState);
+    const valueRef = useRef(value);
+    const changeRef = useRef(onChange);
+    stateRef.current = editorState;
+    valueRef.current = value;
+    changeRef.current = onChange;
+
+    // Notify only for an actual user edit, never for focus/selection/decorator changes.
+    const commitEdit = useCallback((next: typeof editorState) => {
+        stateRef.current = next;
+        setEditorState(next);
+        const raw = next.getCurrentContent().getPlainText().replace(/\u200B/g, '');
+        if (raw !== valueRef.current) {
+            valueRef.current = raw;
+            changeRef.current(raw);
+        }
+    }, []);
+
+    const handleDeleteField = useCallback((_tagText: string, start: number, end: number) => {
+        const current = stateRef.current;
+        const contentState = current.getCurrentContent();
         const blockKey = contentState.getFirstBlock().getKey();
-        const selection = SelectionState.createEmpty(blockKey).merge({
-            anchorOffset: start,
-            focusOffset: end,
-        });
-
+        const selection = SelectionState.createEmpty(blockKey).merge({ anchorOffset: start, focusOffset: end });
         const newContentState = Modifier.removeRange(contentState, selection, 'backward');
-        const newEditorState = EditorStateClass.push(editorState, newContentState, 'remove-range');
-
-        // 设置光标位置到删除位置
-        const newSelection = SelectionState.createEmpty(blockKey).merge({
-            anchorOffset: start,
-            focusOffset: start,
-        });
-        const finalEditorState = EditorStateClass.forceSelection(newEditorState, newSelection);
-
-        setEditorState(finalEditorState);
-    }, [editorState]);
+        const next = EditorStateClass.push(current, newContentState, 'remove-range');
+        commitEdit(EditorStateClass.forceSelection(next, SelectionState.createEmpty(blockKey).merge({ anchorOffset: start, focusOffset: start })));
+    }, [commitEdit]);
 
     const handleBeforeInput = (chars: string) => {
         const selection = editorState.getSelection();
@@ -173,7 +181,7 @@ export default function TemplateEditor({ value, onChange, availableFields, place
                 focusOffset: startOffset,
             });
             const finalEditorState = EditorStateClass.forceSelection(newEditorState, finalSelection);
-            setEditorState(finalEditorState);
+            commitEdit(finalEditorState);
             return 'handled';
         }
 
@@ -185,7 +193,7 @@ export default function TemplateEditor({ value, onChange, availableFields, place
         const selection = editorState.getSelection();
         const tagText = `{${field.key}}\u200B`;
         // insert tag + zero width space
-        let newContentState = Modifier.insertText(contentState, selection, tagText);
+        let newContentState = Modifier.replaceText(contentState, selection, tagText);
         // calculate final cursor position
         const afterTagOffset = selection.getStartOffset() + tagText.length;
         const newSelection = selection.merge({
@@ -196,20 +204,24 @@ export default function TemplateEditor({ value, onChange, availableFields, place
         // update editorState
         let newEditorState = EditorStateClass.push(editorState, newContentState, 'insert-characters');
         newEditorState = EditorStateClass.forceSelection(newEditorState, newSelection);
-        setEditorState(newEditorState);
+        commitEdit(newEditorState);
         setTimeout(() => editorRef.current && editorRef.current.focus(), 0);
     };
 
-    // listen to content change, remove zero width space and pass to external
+    // External draft recovery/value changes are applied silently.
     React.useEffect(() => {
-        const content = editorState.getCurrentContent();
-        const raw = content.getPlainText();
-        onChange(raw.replace(/\u200B/g, ''));
-    }, [editorState, onChange]);
+        const current = stateRef.current;
+        if (current.getCurrentContent().getPlainText().replace(/\u200B/g, '') !== value) {
+            const next = EditorStateClass.createWithContent(ContentState.createFromText(value || ''), current.getDecorator() || undefined);
+            stateRef.current = next;
+            setEditorState(next);
+        }
+    }, [value]);
 
-    // handle availableFields change, update decorator
     React.useEffect(() => {
-        setEditorState((prev: any) => EditorStateClass.set(prev, { decorator: createDecorator(availableFields, handleDeleteField) }));
+        const next = EditorStateClass.set(stateRef.current, { decorator: createDecorator(availableFields, handleDeleteField) });
+        stateRef.current = next;
+        setEditorState(next);
     }, [availableFields, handleDeleteField]);
 
     return (
@@ -229,7 +241,7 @@ export default function TemplateEditor({ value, onChange, availableFields, place
                 <Editor
                     ref={editorRef}
                     editorState={editorState}
-                    onChange={setEditorState}
+                    onChange={commitEdit}
                     handleBeforeInput={handleBeforeInput}
                     placeholder={placeholder}
                 />

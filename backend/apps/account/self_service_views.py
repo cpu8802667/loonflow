@@ -38,6 +38,25 @@ class PublicAccountView(BaseView):
             logger.error('Account self-service operation failed', exc_info=True)
             return api_response(-1, '操作失败，请检查邮件服务或稍后重试', {})
 
+class SMTPSettingsView(BaseView):
+    @user_permission_check('admin')
+    def get(self, request):
+        tenant = Tenant.objects.get(id=request.META['HTTP_TENANTID'])
+        return api_response(0, '', {'smtp': service.smtp_public(tenant), 'email_ready': service.mail_ready(tenant)})
+
+    @user_permission_check('admin')
+    def patch(self, request):
+        data = json.loads(request.body)
+        try:
+            with transaction.atomic():
+                tenant = Tenant.objects.select_for_update().get(id=request.META['HTTP_TENANTID'])
+                service.update_smtp(tenant, data['smtp'])
+                tenant.save(update_fields=['label', 'updated_at'])
+            return api_response(0, '邮件配置已保存', {})
+        except (ValidationError, ValueError, TypeError, KeyError):
+            return api_response(-1, '邮件配置无效', {})
+
+
 class RegistrationPolicyView(BaseView):
     @user_permission_check('admin')
     def get(self, request):

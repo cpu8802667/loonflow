@@ -1,5 +1,9 @@
 
 from apps.workflow.models import Permission as WorkflowPermission
+from apps.account.models import User, Role, Dept, UserRole
+from django.db.models import Q
+from django.db import transaction
+from uuid import UUID
 from service.account.account_user_service import account_user_service_ins
 from service.base_service import BaseService
 from service.exception.custom_common_exception import CustomCommonException
@@ -8,48 +12,19 @@ from service.util.archive_service import archive_service_ins
 
 class WorkflowPermissionService(BaseService):
 
+    PERMISSION_FIELDS = {
+        'admin_id_list': ('admin', 'user'),
+        'dispatcher_id_list': ('dispatcher', 'user'),
+        'dispatcher_role_id_list': ('dispatcher', 'role'),
+        'viewer_id_list': ('view', 'user'),
+        'viewer_role_id_list': ('view', 'role'),
+        'viewer_dept_id_list': ('view', 'dept'),
+    }
+
     @classmethod
-    def add_workflow_permission(cls, tenant_id: str, workflow_id: str, version_id: str, operator_id: str, permission_info: dict):
-        """
-        add workflow permission
-        :param tenant_id:
-        :param workflow_id:
-        :param operator_id:
-        :param permission_info:
-        :return:
-        """
-        permission_create_list = []
-        admin_id_list = permission_info.get("admin_id_list", [])
-        dispatcher_id_list = permission_info.get("dispatcher_id_list", [])
-        viewer_id_list = permission_info.get("viewer_id_list", [])
-        viewer_dept_id_list = permission_info.get("viewer_dept_id_list", [])
-        
-        for admin_id in admin_id_list:
-            permission_create = WorkflowPermission(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id,
-                                                   permission="admin", target_type="user", target=admin_id,
-                                                   creator_id=operator_id
-                                                   )
-            permission_create_list.append(permission_create)
-
-        for dispatcher_id in dispatcher_id_list:
-            permission_create = WorkflowPermission(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id,
-                                                   permission="dispatcher", target_type="user", target=str(dispatcher_id),
-                                                   creator_id=operator_id
-                                                   )
-            permission_create_list.append(permission_create)
-
-        for viewer_id in viewer_id_list:
-            permission_create = WorkflowPermission(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id,
-                                                   permission="view", target_type="user", target=str(viewer_id),
-                                                   creator_id=operator_id)
-            permission_create_list.append(permission_create)
-
-        for viewer_dept_id in viewer_dept_id_list:
-            permission_create = WorkflowPermission(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id,
-                                                   permission="view", target_type="dept", target=str(viewer_dept_id))
-            permission_create_list.append(permission_create)
-        WorkflowPermission.objects.bulk_create(permission_create_list)
-        return True
+    @transaction.atomic
+    def add_workflow_permission(cls, tenant_id, workflow_id, version_id, operator_id, permission_info):
+        return cls.update_workflow_permission(tenant_id, workflow_id, version_id, operator_id, permission_info)
 
     @classmethod
     def add_workflow_app_permission(cls, tenant_id: str, workflow_id: str, version_id: str, operator_id: str, authorized_app_id_list:list): 
@@ -70,31 +45,11 @@ class WorkflowPermissionService(BaseService):
         WorkflowPermission.objects.bulk_create(permission_create_list)
         return True
     @classmethod
-    def get_workflow_fd_permission(cls, tenant_id: str, workflow_id: str, version_id: str):
-        """
-        get workflow full definition permission
-        :param tenant_id:
-        :param workflow_id:
-        :param version_id:
-        :return:
-        """
-        permission_queryset = WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id).all()
-        if permission_queryset:
-            permission_result = dict(
-                admin_id_list=[permission.target for permission in permission_queryset if permission.permission == 'admin'],
-                dispatcher_id_list=[permission.target for permission in permission_queryset if permission.permission == 'dispatcher'],
-                viewer_id_list=[permission.target for permission in permission_queryset if permission.permission == 'view'],
-                viewer_dept_id_list=[permission.target for permission in permission_queryset if permission.permission == 'view' and permission.target_type == 'dept'],
-            )
-        else:
-            permission_result = dict(
-                admin_id_list = [],
-                dispatcher_id_list = [],
-                viewer_id_list = [],
-                viewer_dept_id_list = []
-            )
-        return permission_result
-    
+    def get_workflow_fd_permission(cls, tenant_id, workflow_id, version_id):
+        rows = list(WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id))
+        return {key: list(dict.fromkeys(row.target for row in rows if (('dispatcher' if row.permission == 'intervene' else row.permission), row.target_type) == pair))
+                for key, pair in cls.PERMISSION_FIELDS.items()}
+
     @classmethod
     def get_workflow_fd_authorized_app_id_list(cls, tenant_id: str, workflow_id: str, version_id: str):
         """
@@ -141,34 +96,22 @@ class WorkflowPermissionService(BaseService):
         raise CustomCommonException("app has no permission to this workflow")
 
     @classmethod
-    def user_workflow_permission_check(cls, tenant_id: str, workflow_id: str, version_id: str, user_id: str, permission: str):
-        """
-        check user whether have permission to special workflow's ticket
-        :param tenant_id:
-        :param workflow_id:
-        :param version_id:
-        :param user_id:
-        :param permission:
-        :return:
-        """
-        if permission == 'admin':
-            return len(WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, 
-                                                         version_id=version_id, permission="admin", target_type="user", target=user_id)) > 0
-        elif permission == 'dispatcher':
-            return len(WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, 
-                                                         version_id=version_id, permission="dispatcher", target_type="user", target=user_id)) > 0
-        elif permission == 'view':
-            if  len(WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, 
-                                                         version_id=version_id, permission="view", target_type="user", target=user_id)) > 0:
-                return True
-            parent_department_id_list = account_user_service_ins.get_user_parent_dept_id_list(tenant_id, user_id)
-            for parent_department_id in parent_department_id_list:
-                if len(WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, 
-                                                         version_id=version_id, permission="view", target_type="dept", target=parent_department_id)) > 0:
-                    return True
-            return False
-        else:
-            return False
+    def permission_grants(cls, tenant_id, user_id, permission):
+        # Membership is evaluated on every request, so revocation is immediate.
+        if not User.objects.filter(tenant_id=tenant_id, id=user_id, is_active=True).exists():
+            return WorkflowPermission.objects.none()
+        roles = UserRole.objects.filter(tenant_id=tenant_id, user_id=user_id, role__tenant_id=tenant_id, role__kind='ticket').values_list('role_id', flat=True)
+        subject = Q(target_type='user', target=str(user_id)) | Q(target_type='role', target__in=[str(v) for v in roles])
+        kinds = ['admin', 'dispatcher', 'intervene'] if permission in ('dispatcher', 'intervene') else [permission]
+        if permission == 'view':
+            kinds = ['view', 'admin', 'dispatcher', 'intervene']
+            departments = account_user_service_ins.get_user_parent_dept_id_list(tenant_id, user_id)
+            subject |= Q(permission='view', target_type='dept', target__in=[str(v) for v in departments])
+        return WorkflowPermission.objects.filter(tenant_id=tenant_id, permission__in=kinds).filter(subject)
+
+    @classmethod
+    def user_workflow_permission_check(cls, tenant_id, workflow_id, version_id, user_id, permission):
+        return cls.permission_grants(tenant_id, user_id, permission).filter(workflow_id=workflow_id, version_id=version_id).exists()
 
     @classmethod
     def get_workflow_id_list_by_permission(cls, permission:str, user_type:str, user:str):
@@ -197,67 +140,37 @@ class WorkflowPermissionService(BaseService):
         return workflow_id_list
 
     @classmethod
-    def update_workflow_permission(cls, tenant_id: str, workflow_id: str, version_id: str, operator_id: str, permission_info: dict):
-        """
-        update workflow permission
-        :param tenant_id:
-        :param workflow_id:
-        :param version_id:
-        :param operator_id:
-        :param permission_info:
-        :return:
-        """
-        admin_id_list = permission_info.get("admin_id_list", [])
-        dispatcher_id_list = permission_info.get("dispatcher_id_list", [])
-        viewer_id_list = permission_info.get("viewer_id_list", [])
-        viewer_dept_id_list = permission_info.get("viewer_dept_id_list", [])
-
-        ## for deleted
-        exist_permission_queryset = WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id).all()
-        for permission_obj in exist_permission_queryset:
-            if permission_obj.permission == 'admin' and permission_obj.target not in admin_id_list:
-                archive_service_ins.archive_record('workflow_permission', permission_obj, operator_id)
-            if permission_obj.permission == 'dispatcher' and permission_obj.target not in dispatcher_id_list:
-                archive_service_ins.archive_record('workflow_permission', permission_obj, operator_id)
-            if permission_obj.permission == 'view' and permission_obj.target not in viewer_id_list:
-                archive_service_ins.archive_record('workflow_permission', permission_obj, operator_id)
-            if permission_obj.permission == 'view' and permission_obj.target_type == 'dept' and permission_obj.target not in viewer_dept_id_list:
-                archive_service_ins.archive_record('workflow_permission', permission_obj, operator_id)
-
-
-        ## for added
-        permission_create_list = []
-        for admin_id in admin_id_list:
-            if not WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id, permission="admin", target_type="user", target=admin_id).exists():
-                permission_create = WorkflowPermission(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id,
-                                                   permission="admin", target_type="user", target=admin_id,
-                                                   creator_id=operator_id
-                                                   )
-                permission_create_list.append(permission_create)
-        
-        for dispatcher_id in dispatcher_id_list:
-            if not WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id, permission="dispatcher", target_type="user", target=dispatcher_id).exists():
-                permission_create = WorkflowPermission(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id,
-                                                   permission="dispatcher", target_type="user", target=dispatcher_id,
-                                                   creator_id=operator_id
-                                                   )
-                permission_create_list.append(permission_create)
-        for viewer_id in viewer_id_list:
-            if not WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id, permission="view", target_type="user", target=viewer_id).exists():
-                permission_create = WorkflowPermission(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id,
-                                                   permission="view", target_type="user", target=viewer_id,
-                                                   creator_id=operator_id
-                                                   )
-                permission_create_list.append(permission_create)
-        for viewer_dept_id in viewer_dept_id_list:
-            if not WorkflowPermission.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id, permission="view", target_type="dept", target=viewer_dept_id).exists():
-                permission_create = WorkflowPermission(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id,
-                                                   permission="view", target_type="dept", target=viewer_dept_id,
-                                                   creator_id=operator_id
-                                                   )
-                permission_create_list.append(permission_create)
-
-        WorkflowPermission.objects.bulk_create(permission_create_list)
+    @transaction.atomic
+    def update_workflow_permission(cls, tenant_id, workflow_id, version_id, operator_id, permission_info):
+        desired = set()
+        for key, (permission, kind) in cls.PERMISSION_FIELDS.items():
+            values = permission_info.get(key, [])
+            if not isinstance(values, list):
+                raise CustomCommonException('权限配置必须为列表')
+            try:
+                ids = {str(UUID(str(value))) for value in values}
+            except (ValueError, TypeError, AttributeError):
+                raise CustomCommonException('权限配置包含无效ID')
+            model = {'user': User, 'role': Role, 'dept': Dept}[kind]
+            valid = {str(value) for value in model.objects.filter(tenant_id=tenant_id, id__in=ids).values_list('id', flat=True)}
+            if kind == 'role':
+                valid = {str(value) for value in Role.objects.filter(tenant_id=tenant_id, id__in=ids, kind='ticket').values_list('id', flat=True)}
+            if ids != valid:
+                raise CustomCommonException('授权人员、角色或部门不存在或不属于当前组织')
+            desired.update((permission, kind, value) for value in ids)
+        existing = WorkflowPermission.objects.select_for_update().filter(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id).exclude(permission='api')
+        retained = set()
+        for row in existing:
+            item = (row.permission, row.target_type, row.target)
+            if item not in desired or item in retained:
+                archive_service_ins.archive_record('workflow_permission', row, operator_id)
+            else:
+                retained.add(item)
+        WorkflowPermission.objects.bulk_create([
+            WorkflowPermission(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id,
+                               creator_id=operator_id, permission=permission, target_type=kind, target=value)
+            for permission, kind, value in desired - retained
+        ])
         return True
 
     @classmethod

@@ -17,6 +17,19 @@ from service.util.archive_service import archive_service_ins
 
 class WorkflowComponentService(BaseService):
 
+    @staticmethod
+    def validate_inline_tables(components):
+        from service.ticket.inline_table_service import validate_columns
+        for component in components:
+            if component.get('type') == 'sensitive':
+                # Workflow drafts and definitions must never contain sensitive initial values.
+                component.setdefault('props', {}).pop('value', None)
+                component['props'].pop('default_value', None)
+            if component.get('type') == 'inline_table':
+                validate_columns(component.get('props') or {})
+            if component.get('children'):
+                WorkflowComponentService.validate_inline_tables(component['children'])
+
     @classmethod
     def update_workflow_components(cls, tenant_id: str, workflow_id: str, version_id: str, operator_id:str, component_info_list: list):
         """
@@ -29,6 +42,9 @@ class WorkflowComponentService(BaseService):
         # need to check whether the component should be insert, update or delete
         # if the id start with temp_, means it is a new component, need to insert
         
+        from service.ticket.field_visibility import validate_field_visibility
+        validate_field_visibility(component_info_list)
+        cls.validate_inline_tables(component_info_list)
         exist_componet_queryset = Component.objects.filter(tenant_id=tenant_id, workflow_id=workflow_id, version_id=version_id)
         exist_componet_dict = {str(component.id): component for component in exist_componet_queryset}
         
@@ -126,6 +142,9 @@ class WorkflowComponentService(BaseService):
         :param component_info_list:
         :return:
         """
+        from service.ticket.field_visibility import validate_field_visibility
+        validate_field_visibility(component_info_list)
+        cls.validate_inline_tables(component_info_list)
         # since new workflow may be created from old version, so we need to update all the id to new id
         id_to_new_id_dict = {}
         row_order_id = 0

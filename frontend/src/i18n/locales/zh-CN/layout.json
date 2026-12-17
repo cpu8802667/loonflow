@@ -1,4 +1,6 @@
 {
+  "openSourceAttribution": "aioflow 基于以下开源项目二次开发，保留原项目版权及许可声明：",
+  "sourceCode": "\u83b7\u53d6\u6e90\u7801",
   "userInfo": "用户信息",
   "updateProfileSuccess": "更新用户信息成功",
   "updateProfileFail": "更新用户信息失败",

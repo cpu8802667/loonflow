@@ -26,6 +26,8 @@ export interface ISimpleWorkflowEntity {
 export interface IWorkflowEntity {
   status?: 'published' | 'draft',
   draftRevision?: number,
+  draftCount?: number,
+  isActive?: boolean,
   id: string,
   name: string,
   description: string,
@@ -91,7 +93,7 @@ export interface IWorkflowComponent {
   value?: any,
   description: string,
   type: 'text' | 'textarea' | 'number' | 'select' | 'radio' | 'checkbox' | 'time' | 'date' | 'datetime' | 'user' | 'department' |
-  'file' | 'link' | 'richtext' | 'richText' | 'externaldata' | 'creator_info' | 'created_at' | 'act_state' | 'workflow_info' |
+  'file' | 'link' | 'richtext' | 'richText' | 'externaldata' | 'sensitive' | 'inline_table' | 'creator_info' | 'created_at' | 'act_state' | 'workflow_info' |
   'current_assignee_infos' | 'title' | 'ticket_node_infos',
   layout: ILayout,
   label: ILabel,
@@ -191,6 +193,8 @@ export interface IpermissionInfo {
   adminIdList: string[],
   dispatcherIdList: string[],
   viewerIdList: string[],
+  dispatcherRoleIdList?: string[],
+  viewerRoleIdList?: string[],
   viewerDeptIdList: string[]
 }
 export interface ICustomizationInfo {
@@ -240,6 +244,8 @@ export const createEmptyWorkflowFullDefinition = (): IWorkflowFullDefinition => 
         adminIdList: [],
         dispatcherIdList: [],
         viewerIdList: [],
+        dispatcherRoleIdList: [],
+        viewerRoleIdList: [],
         viewerDeptIdList: []
       },
       customizationInfo: {
@@ -266,10 +272,12 @@ export interface IWorkflowNodeSchema {
 export interface IWorkflowInitNodeRes extends IApiResponse<{ initNode: IWorkflowNodeSchema }> { }
 
 export interface IWorkflowAction {
+    activeNodes?: { id: string; name: string }[],
+      targetNodes?: { id: string; name: string }[],
     targetNodeName?: string,
   id: string,
   name: string,
-  type: 'save_draft' | 'accept' | 'reject' | 'other' | 'add_comment' | 'forward' | 'consult' | 'consult_submit',
+  type: 'save_draft' | 'force_forward' | 'force_close' | 'force_alter_node' | 'accept' | 'reject' | 'other' | 'add_comment' | 'forward' | 'consult' | 'consult_submit',
   props: IWorkflowEdgeProps,
 }
 

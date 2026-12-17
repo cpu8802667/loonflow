@@ -1,11 +1,15 @@
+import RemoteUserPicker from '../../commonComponents/RemoteUserPicker';
+import { visibleFieldKeys, formFields } from '../../../utils/fieldVisibility';
 import {
   Autocomplete,
   Box,
   Button,
-  CircularProgress,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
+  DialogTitle,
+  FormControlLabel,
   Paper,
   TextField,
   Typography
@@ -15,11 +19,10 @@ import { useTranslation } from 'react-i18next';
 
 import useSnackbar from "../../../hooks/useSnackbar";
 import { getTicketDetailActions, getTicketDetailAdminActions, getTicketDetailForm, handleTicket, newTicket, saveTicketDraft } from "../../../services/ticket";
-import { getSimpleUsers } from '../../../services/user';
 import { getTicketCreationActions, getTicketCreationForm } from "../../../services/workflow";
-import { ISimpleUser } from '../../../types/user';
 import { IFormSchema, IWorkflowAction, IWorkflowComponent, IWorkflowComponentRow } from "../../../types/workflow";
 import FormFields from './FormFields';
+import ForceEditForm from './ForceEditForm';
 import getButtonProps from './getButtonProps';
 import TicketProgress from './TicketProgress';
 import { useFocusedSidebar } from '../../SidebarState';
@@ -35,10 +38,6 @@ interface TicketDetailProps {
 }
 
 
-interface IOption {
-  label: string;
-  value: string;
-}
 function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandledChange, refreshToken }: TicketDetailProps) {
   useFocusedSidebar();
   const { t } = useTranslation();
@@ -48,16 +47,22 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
   const [adminFormActions, setAdminFormActions] = useState<any>();
   const [actionBaseNodeId, setActionBaseNodeId] = useState<string>();
   const [adminActionBaseNodeId, setAdminActionBaseNodeId] = useState<string>();
+  const [canForceEdit, setCanForceEdit] = useState(false);
+  const [editRefresh, setEditRefresh] = useState(0);
   const [openWorkflowDiagram, setOpenWorkflowDiagram] = useState(false);
   const [openCommentDialog, setOpenCommentDialog] = useState(false);
   const [actionRunning, setActionRunning] = useState<('common' | 'admin')>('common');
   const [dialogComment, setDialogComment] = useState<string>('');
   const [dialogActionType, setDialogActionType] = useState<string>('');
-  const [users, setUsers] = useState<IOption[]>([]);
   const [selectedAssignee, setSelectedAssignee] = useState<{ label: string, value: string } | null>(null);
+  const [interventionNodes, setInterventionNodes] = useState<{ id: string; name: string }[]>([]);
+  const [interventionNodeId, setInterventionNodeId] = useState('');
+  const [interventionTargetNodes, setInterventionTargetNodes] = useState<{ id: string; name: string }[]>([]);
+  const [interventionTargetNodeId, setInterventionTargetNodeId] = useState('');
+  const [closeConfirmed, setCloseConfirmed] = useState(false);
+  const [submittingAction, setSubmittingAction] = useState(false);
 
   const [fields, setFields] = useState<any>();
-  const [loadingUsers, setLoadingUsers] = useState(false);
 
   const { showMessage } = useSnackbar();
 
@@ -131,6 +136,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
     if (res.code === 0) {
       setAdminFormActions(res.data.actions);
       setAdminActionBaseNodeId(res.data.actionBaseNodeId);
+      setCanForceEdit(res.data.canForceEdit === true);
     } else {
       showMessage(res.msg, 'error');
     }
@@ -149,7 +155,6 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
   }, [workflowId, workflowVersionName, fetchTicketCreationForm, fetchTicketCreationActions, refreshToken, ticketId, fetchTicketDetailFrom, fetchTicketDetailActions, fetchTicketDetailAdminActions]);
 
   const updateFormValue = (component: IWorkflowComponent) => {
-    console.log('updateFormValue', component.componentKey, component.props.value);
 
     // 更新 fields 状态
     setFields({
@@ -186,21 +191,24 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
     }
   }
 
-  const loadUsers = async (searchValue: string = '') => {
-    if (loadingUsers) return;
-    setLoadingUsers(true);
-    try {
-      const response = await getSimpleUsers(searchValue);
-      if (response.code === 0) {
-        setUsers(response.data.userInfoList.map((user: ISimpleUser) => ({ label: `${user.name}(${user.alias})`, value: user.id })) || []);
-      }
-    } catch (error) {
-      console.error('加载用户列表失败:', error);
-    } finally {
-      setLoadingUsers(false);
-    }
-  };
   const handleActionClick = async (action: IWorkflowAction) => {
+    const visible = visibleFieldKeys(formSchema);
+    const defaults = Object.fromEntries(formFields(formSchema).map(field => [field.componentKey, field.props?.value ?? field.props?.defaultValue]));
+    const visibleFields = Object.fromEntries(Object.entries({ ...defaults, ...fields }).filter(([key, value]) => visible.has(key) && value !== undefined));
+    if (['force_forward', 'force_close', 'force_alter_node'].includes(action.type)) {
+      const nodes = action.props?.activeNodes || [];
+      setInterventionNodes(nodes);
+      const targets = action.props?.targetNodes || nodes;
+      setInterventionTargetNodes(targets);
+      setInterventionTargetNodeId(targets.find((item: any) => item.id === nodes[0]?.id)?.id || targets[0]?.id || adminActionBaseNodeId || '');
+      setInterventionNodeId(nodes.length === 1 ? nodes[0].id : nodes.length === 0 ? adminActionBaseNodeId || '' : '');
+      setCloseConfirmed(false);
+      setDialogComment('');
+    }
+    if (["forward", "consult", "force_forward"].includes(action.type)) {
+      setSelectedAssignee(null);
+      setDialogComment('');
+    }
     if (action.type === 'save_draft') {
       if (savingDraft) return;
       setSavingDraft(true);
@@ -236,7 +244,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
       }
       else {
         const res = await handleTicket({
-          ticketId: ticketId, actionType: action.type, actionId: action.id, fields: fields, actionProps: {
+          ticketId: ticketId, actionType: action.type, actionId: action.id, fields: visibleFields, actionProps: {
             comment: '',
             nodeId: actionBaseNodeId,
           }
@@ -255,7 +263,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
     } else {
       // new ticket
       console.log('no ticketId')
-      const res = await newTicket({ workflowId: workflowId!, actionId: action.id, fields: fields, workflowVersion: workflowVersionName })
+      const res = await newTicket({ workflowId: workflowId!, actionId: action.id, fields: visibleFields, workflowVersion: workflowVersionName })
       if (res.code === 0) {
         showMessage(res.msg, 'success')
         if (onTicketHandledChange) {
@@ -269,13 +277,27 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
   }
 
   const handleDialogActionSubmit = async (actionType: string) => {
+    if (submittingAction) return;
+    if (actionRunning === 'admin') {
+      if (!dialogComment.trim()) { showMessage('请填写干预原因', 'warning'); return; }
+      if (actionType === 'force_forward' && !interventionNodeId) { showMessage('请选择要指派的当前节点', 'warning'); return; }
+      if (actionType === 'force_forward' && !interventionTargetNodeId) { showMessage('请选择目标节点', 'warning'); return; }
+      if (actionType === 'force_close' && !closeConfirmed) { showMessage('请确认关闭工单', 'warning'); return; }
+    }
     console.log('comment submit')
     const actionProps: any = {
-      comment: dialogComment, nodeId: actionRunning === 'admin' ? adminActionBaseNodeId : actionBaseNodeId
+      comment: dialogComment, nodeId: actionRunning === 'admin' ? interventionNodeId : actionBaseNodeId
     }
     if (["forward", "consult", "force_forward"].indexOf(actionType) !== -1) {
+      if (!selectedAssignee) {
+        showMessage('请选择处理人', 'warning');
+        return;
+      }
       actionProps.targetAssigneeId = selectedAssignee?.value
     }
+    if (actionType === 'force_forward') actionProps.targetNodeId = interventionTargetNodeId;
+    setSubmittingAction(true);
+    try {
     const res = await handleTicket({
       ticketId: ticketId!, actionType: actionType, actionId: '', actionProps
     })
@@ -286,8 +308,11 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
       }
     } else {
       showMessage(res.msg, 'error')
+      return;
     }
     handleDialogClose()
+    } catch { showMessage('操作失败，请重试', 'error'); }
+    finally { setSubmittingAction(false); }
   }
 
   return (
@@ -342,10 +367,11 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
           })}
         </Box>
       </Paper>
-      {!!ticketId && !!adminFormActions?.length && (
+      {!!ticketId && (!!adminFormActions?.length || canForceEdit) && (
         <Paper sx={{ mt: 2, p: 2, border: '1px solid', borderColor: 'divider' }}>
-          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>{t('common.adminActions')}</Typography>
+          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>工单干预</Typography>
           <Box sx={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 1.5, mt: 2.5, pt: 2.5, borderTop: '1px solid', borderColor: '#e5e9ef' }}>
+            {canForceEdit && <ForceEditForm ticketId={ticketId} onSaved={() => { fetchTicketDetailFrom(ticketId); setEditRefresh(value => value + 1); }} />}
             {adminFormActions?.map((action: IWorkflowAction) => {
               const buttonProps = getButtonProps(action.type);
               return (
@@ -368,7 +394,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
       }
       {
         ticketId && (
-          <TicketHistory ticketId={ticketId} refreshToken={refreshToken} />
+          <TicketHistory ticketId={ticketId} refreshToken={(refreshToken || 0) + editRefresh} canEdit={canForceEdit} />
         )
       }
       {!ticketId && <TicketHistory />}
@@ -393,53 +419,44 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
         aria-labelledby="alert-dialog-title"
         aria-describedby="alert-dialog-description"
       >
+        {actionRunning === 'admin' && <DialogTitle>{dialogActionType === 'force_close' ? '强制关闭' : '强制指派'}</DialogTitle>}
+        {dialogActionType === 'force_forward' && interventionNodes.length > 1 && <DialogContent>
+          <Autocomplete options={interventionNodes} getOptionLabel={item => item.name}
+            value={interventionNodes.find(item => item.id === interventionNodeId) || null}
+            onChange={(_, item) => setInterventionNodeId(item?.id || '')}
+            renderInput={params => <TextField {...params} required label="当前处理节点" size="small" />} />
+        </DialogContent>}
+        {dialogActionType === 'force_forward' && interventionTargetNodes.length > 0 && <DialogContent>
+          <Autocomplete options={interventionTargetNodes} getOptionLabel={item => item.name}
+            value={interventionTargetNodes.find(item => item.id === interventionTargetNodeId) || null}
+            isOptionEqualToValue={(item, selected) => item.id === selected.id}
+            onChange={(_, item) => setInterventionTargetNodeId(item?.id || '')}
+            renderInput={params => <TextField {...params} required label="目标节点" size="small"
+              helperText="可选择本工作流版本中除结束以外的任意节点；跨节点指派会迁移所选当前分支，其他分支保留。" />} />
+        </DialogContent>}
         {["forward", "consult", "force_forward"].indexOf(dialogActionType) !== -1 && (
           <DialogContent>
-            <Autocomplete
-              options={users}
-              getOptionLabel={(option) => option.label}
-              value={selectedAssignee}
-              onChange={(e, value) => handleAssigneeSelectChange(value)}
-              onInputChange={(e, value) => {
-                if (value.length > 0) {
-                  loadUsers(value);
-                }
-              }}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label={t('ticket.selectAssignee')}
-                  placeholder={t('common.searchUserPlaceholder')}
-                  InputProps={{
-                    ...params.InputProps,
-                    endAdornment: (
-                      <>
-                        {loadingUsers ? <CircularProgress color="inherit" size={20} /> : null}
-                        {params.InputProps.endAdornment}
-                      </>
-                    ),
-                  }}
-                />
-              )}
-              loading={loadingUsers}
-              size="small"
-              fullWidth
-            />
+            <RemoteUserPicker label={t('ticket.selectAssignee')} multiple={false}
+              ids={selectedAssignee ? [selectedAssignee.value] : []}
+              onChange={ids => handleAssigneeSelectChange(ids[0] ? { value: ids[0], label: '' } : null)} />
           </DialogContent>
         )}
         <DialogContent>
           <TextField
-            label={t('ticket.comment')}
+            label={actionRunning === 'admin' ? '干预原因' : t('ticket.comment')}
+            required={actionRunning === 'admin'}
             fullWidth
             multiline
             rows={4}
             value={dialogComment}
             onChange={(e) => setDialogComment(e.target.value)}
           />
+          {dialogActionType === 'force_close' && <FormControlLabel control={<Checkbox checked={closeConfirmed}
+            onChange={(_, checked) => setCloseConfirmed(checked)} />} label="确认关闭整个工单并清理所有待办" />}
         </DialogContent>
         <DialogActions>
           <Button onClick={handleDialogClose}>{t('common.cancel')}</Button>
-          <Button onClick={() => handleDialogActionSubmit(dialogActionType)}>{t('common.submit')}</Button>
+          <Button disabled={submittingAction} onClick={() => handleDialogActionSubmit(dialogActionType)}>{t('common.submit')}</Button>
         </DialogActions>
       </Dialog>
     </Box>

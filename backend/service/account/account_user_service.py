@@ -19,6 +19,30 @@ from service.util.archive_service import ArchiveService, archive_service_ins
 class AccountUserService(BaseService):
 
     @classmethod
+    def get_user_options(cls, tenant_id, search='', user_ids='', page=1, per_page=30):
+        """Small, count-free pages for remote people pickers."""
+        from uuid import UUID
+        size = min(max(int(per_page), 1), 50)
+        page = min(max(int(page), 1), 10000)
+        query = User.objects.filter(tenant_id=tenant_id, is_active=True)
+        search = search.strip()[:128]
+        if user_ids:
+            try:
+                ids = [UUID(value) for value in user_ids.split(',') if value]
+            except ValueError:
+                raise CustomCommonException('人员ID无效')
+            if len(ids) > 50:
+                raise CustomCommonException('每次最多回显50个人员')
+            query = query.filter(id__in=ids)
+        if search:
+            query = query.filter(Q(name__icontains=search) | Q(alias__icontains=search) | Q(email__icontains=search) | Q(phone__icontains=search))
+        start = (page - 1) * size
+        rows = list(query.order_by('name', 'id').values('id', 'name', 'alias', 'email')[start:start + size + 1])
+        for row in rows:
+            row['id'] = str(row['id'])
+        return dict(user_info_list=rows[:size], page=page, per_page=size, has_more=len(rows) > size)
+
+    @classmethod
     def validate_email(cls, email: str) -> bool:
         """
         Validate email format
@@ -112,7 +136,7 @@ class AccountUserService(BaseService):
         :return:
         """
         try:
-            user_obj = User.objects.get(id=user_id)
+            user_obj = User.objects.get(id=user_id, tenant_id=tenant_id)
         except User.DoesNotExist:
             raise CustomCommonException("user is not exist or has been deleted")
         except Exception:

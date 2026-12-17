@@ -1,6 +1,11 @@
 from django.urls import path
 from apps.ticket.views import (
     TicketListView,
+    TicketBatchCloseView,
+    InlineTableResolveView,
+    SensitiveFieldRevealView,
+    SuperAdminFormEditView,
+    SuperAdminHistoryEditView,
     TicketDetailFormView,
     TicketDetailActionsView,
     TicketHandleView,
@@ -19,6 +24,11 @@ from apps.ticket.views import (
 
 urlpatterns = [
     path('', TicketListView.as_view()),
+    path('/batch_close', TicketBatchCloseView.as_view()),
+    path('/inline_table/resolve', InlineTableResolveView.as_view()),
+    path('/<str:ticket_id>/sensitive/reveal', SensitiveFieldRevealView.as_view()),
+    path('/<str:ticket_id>/force_edit', SuperAdminFormEditView.as_view()),
+    path('/<str:ticket_id>/history/<str:history_id>/force_edit', SuperAdminHistoryEditView.as_view()),
     path('/<str:ticket_id>/flow_overview', TicketFlowOverviewView.as_view()),
     path('/draft/files', TicketDraftFileUploadView.as_view()),
     path('/<str:tenant_id>/draft/files/<str:safe_name>', TicketDraftFileDownloadView.as_view()),

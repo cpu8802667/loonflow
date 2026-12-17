@@ -75,6 +75,9 @@ export interface IRetreatTicketParam {
 
 
 export interface ITicketListResEntity {
+  currentNodeNames?: string[];
+  currentAssigneeNames?: string[];
+  elapsedMinutes?: number;
   id: number;
   title: string;
   node: ISimpleEntity,
@@ -86,6 +89,7 @@ export interface ITicketListResEntity {
 }
 
 export interface ITicketListResData {
+  workflowCounts?: { workflowId: string; pendingCount: number; name: string }[];
   page: number;
   perPage: number;
   total: number;
@@ -100,7 +104,7 @@ export interface ITicketListRes extends IApiResponse<ITicketListResData> { }
 export interface INewTicketRes extends IApiResponse<INewTicketResData> { }
 
 
-export interface ITicketActionsRes extends IApiResponse<{ actions: IWorkflowAction, actionBaseNodeId: string }> { }
+export interface ITicketActionsRes extends IApiResponse<{ actions: IWorkflowAction, actionBaseNodeId: string, canForceEdit?: boolean }> { }
 
 export interface ITicketDetailFormRes extends IApiResponse<{ formSchema: IFormSchema }> { }
 
@@ -108,6 +112,7 @@ export interface IHandleTicketRes extends IApiResponse<{ ticketId: string }> { }
 
 // flowlogs
 export interface ITicketFlowHistoryItem {
+    revision?: string;
   nodeInfo?: { id: string; name: string };
   id: string;
   processorInfo: ITicketProcessorInfo;
@@ -153,6 +158,7 @@ export interface ITicketProgressPerson {
 }
 
 export interface ITicketProgressStep {
+  nodeType?: string;
   id: string;
   name: string;
   status: 'current' | 'visited' | 'pending';

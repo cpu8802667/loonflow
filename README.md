@@ -1,3 +1,7 @@
+# aioflow
+
+aioflow is a derivative of [Loonflow](https://github.com/blackholll/loonflow), licensed under GNU AGPLv3. Original copyright and license notices are retained. Branding updated on 2026-12-17; the upstream introduction and licensing information follow.
+
 # Loonflow 3.0 - Intelligent and Visual Process Automation System
 Dedicated to providing enterprise-grade unified workflow solutions
 

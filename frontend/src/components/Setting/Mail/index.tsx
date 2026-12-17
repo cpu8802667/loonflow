@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, Card, CardContent, CardHeader, Chip, CircularProgress, Typography } from '@mui/material';
-import { getRegistrationPolicy } from '../../../services/accountSelfService';
+import { getSMTPSettings } from '../../../services/accountSelfService';
 import MailSettings from './MailSettings';
 export default function MailSettingsPage() {
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<any>();
   const [error, setError] = useState(false);
-  useEffect(() => { let cancelled = false; getRegistrationPolicy().then(res => { if (!cancelled) { if (res.code === 0) setData(res.data); else setError(true); } }).catch(() => { if (!cancelled) setError(true); }); return () => { cancelled = true; }; }, [revision]);
+  useEffect(() => { let cancelled = false; getSMTPSettings().then(res => { if (!cancelled) { if (res.code === 0) setData(res.data); else setError(true); } }).catch(() => { if (!cancelled) setError(true); }); return () => { cancelled = true; }; }, [revision]);
   return <Card variant="outlined"><CardHeader title="邮件服务" subheader="配置注册和密码重置验证码使用的 SMTP 服务" />
     <CardContent>{error ? <Alert severity="error">邮件配置加载失败，或当前账号无管理权限。</Alert> : !data ? <CircularProgress /> : <>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}><Chip color={data.emailReady ? 'success' : 'default'} label={data.emailReady ? '已配置' : '未配置'} /><MailSettings onSaved={() => setRevision(value => value + 1)} /></Box>

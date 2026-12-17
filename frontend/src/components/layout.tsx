@@ -57,7 +57,9 @@ import MenuList from './MenuList';
 const expandedDrawerWidth = 240;
 const collapsedDrawerWidth = 72;
 const DOCUMENT_URL = 'https://loonflow.readthedocs.io/';
-const GITHUB_URL = 'https://github.com/blackholll/loonflow';
+const GITHUB_URL = 'https://github.com/cpu8802667/loonflow';
+const UPSTREAM_URL = 'https://github.com/blackholll/loonflow';
+const LICENSE_URL = `${GITHUB_URL}/blob/HEAD/LICENSE`;
 const FEEDBACK_MAILS = 'blackholll@163.com, blackholll.cn@gmail.com';
 const APP_VERSION = "r3.2.3";
 
@@ -99,7 +101,6 @@ const Layout = ({ children }: LayoutProps) => {
   const [patCreatedToken, setPatCreatedToken] = React.useState<string | null>(null);
   const [patCreatedDialogOpen, setPatCreatedDialogOpen] = React.useState(false);
   const user = useSelector((state: any) => state.auth.user);
-  const tenant = useSelector((state: any) => state.tenant);
   const { showMessage } = useSnackbar();
   const handleUserMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
     setUserMenuAnchorEl(event.currentTarget);
@@ -354,15 +355,8 @@ const Layout = ({ children }: LayoutProps) => {
                 {sidebar.expanded ? <MenuOpenIcon /> : <MenuIcon />}
               </IconButton>
             </Tooltip>
-          {tenant?.tenantInfo?.logoPath ? (
-            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              <img src={tenant.tenantInfo.logoPath} alt="Logo" style={{ height: '40px', marginRight: '10px' }} />
-            </Box>
-          ) : (
-            <Typography variant="h6" noWrap component="div" sx={{ color: 'gray' }}>
-              Loonflow
-            </Typography>
-          )}
+          <Box component="img" src={`${process.env.PUBLIC_URL}/aioflow-logo.svg`} alt="aioflow"
+            sx={{ height: 36, width: 126, display: 'block', flexShrink: 0 }} />
           </Box>
           <div>
             <IconButton
@@ -579,13 +573,22 @@ const Layout = ({ children }: LayoutProps) => {
         <DialogContent>
           <Box sx={{ mt: 1 }}>
             <Typography variant="body1" sx={{ mb: 1 }}>
-              {t('layout.currentVersion')}: {APP_VERSION}
+              aioflow · {t('layout.currentVersion')}: {APP_VERSION}
             </Typography>
             <Typography variant="body1" sx={{ mb: 1 }}>
               {t('layout.githubRepository')}:{' '}
               <a href={GITHUB_URL} target="_blank" rel="noreferrer">
                 {GITHUB_URL}
               </a>
+            </Typography>
+            <Typography variant="body2" sx={{ mb: 1 }}>
+              {t('layout.openSourceAttribution')}{' '}
+              <a href={UPSTREAM_URL} target="_blank" rel="noreferrer">Loonflow</a>
+            </Typography>
+            <Typography variant="body2">
+              <a href={LICENSE_URL} target="_blank" rel="noreferrer">GNU AGPLv3</a>
+              {' · '}
+              <a href={GITHUB_URL} target="_blank" rel="noreferrer">{t('layout.sourceCode')}</a>
             </Typography>
           </Box>
         </DialogContent>

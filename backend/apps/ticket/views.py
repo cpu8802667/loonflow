@@ -29,7 +29,7 @@ class TicketListView(BaseView):
         Optional('stage_ids'): str,
         Optional('ticket_ids'): str,
         Optional('node_ids'): str,
-        Optional('act_state'): And(str, Or('in_draft', 'on_going', 'rejected', 'withdrawn', 'finished', 'closed')),
+        Optional('act_state'): And(str, Or('', 'in_draft', 'on_going', 'on-going', 'rejected', 'withdrawn', 'finished', 'closed', 'force_closed')),
         Optional('reverse', default=1): And(Use(int), lambda n: n in [0, 1]),
         Optional('creator_id'): str,
         Optional('parent_ticket_id'): str,
@@ -91,11 +91,13 @@ class TicketListView(BaseView):
             result = ticket_base_service_ins.get_ticket_list(
                 tenant_id, search_value, user_id, creator_id, create_start, create_end,
                 workflow_ids, node_ids, ticket_ids, category, reverse,
-                per_page, page, app_name, act_state_id=act_state_id, from_admin=from_admin,
+                per_page, page, app_name, act_state=request_data.get('act_state', ''), act_state_id=act_state_id, from_admin=from_admin,
                 parent_ticket_id=parent_ticket_id, parent_ticket_node_id=parent_ticket_node_id)
             paginator_info = result.get('paginator_info')
             data = dict(ticket_list=result.get('ticket_result_restful_list'), per_page=paginator_info.get('per_page'),
                         page=paginator_info.get('page'), total=paginator_info.get('total'))
+            if category == 'duty':
+                data['workflow_counts'] = result.get('workflow_counts', [])
             code, msg,  = 0, ''
         except CustomCommonException as e:
             code, data, msg = -1, {}, e.message
@@ -223,7 +225,9 @@ class TicketDetailAdminActionsView(BaseView):
         
         try:
             actions, action_base_node_id = ticket_base_service_ins.get_ticket_detail_admin_actions(tenant_id, ticket_id, user_id)
-            return api_response(0, '', dict(actions=actions, action_base_node_id=action_base_node_id))
+            from apps.account.models import User
+            can_force_edit = User.objects.filter(tenant_id=tenant_id, id=user_id, type='admin', is_active=True).exists()
+            return api_response(0, '', dict(actions=actions, action_base_node_id=action_base_node_id, can_force_edit=can_force_edit))
         except CustomCommonException as e:
             return api_response(-1, str(e), '')
         except Exception:
@@ -258,12 +262,175 @@ class TicketHandleView(BaseView):
                 return api_response(-1, "user has no permission to handle this ticket", '')
 
             result = ticket_base_service_ins.handle_ticket(tenant_id, app_name, ticket_id, user_id, request_data_dict)
-            return api_response(0, '', dict())
+            return api_response(0, '', dict(ticket_id=ticket_id))
         except CustomCommonException as e:
             return api_response(-1, str(e), '')
         except Exception:
             logger.error(traceback.format_exc())
             return api_response(-1, "Internal Server Error", '')
+
+class SuperAdminFormEditView(BaseView):
+    post_schema = Schema({'node_id': str, 'revision': str, 'reason': str, 'fields': dict})
+
+    def get(self, request, *args, **kwargs):
+        from service.ticket.superadmin_edit import form
+        try:
+            tenant, user = request.META.get('HTTP_TENANTID'), request.META.get('HTTP_USERID')
+            ticket_id = kwargs['ticket_id']
+            account_base_service_ins.app_ticket_permission_check(tenant, request.META.get('HTTP_APPNAME'), ticket_id)
+            result = form(tenant, user, ticket_id, request.GET.get('node_id'))
+            response = api_response(0, '', result)
+        except CustomCommonException as exc:
+            response = api_response(-1, str(exc), {})
+        except Exception:
+            response = api_response(-1, '强制编辑表单加载失败，请刷新后重试', {})
+        response['Cache-Control'] = 'no-store, private'
+        return response
+
+    def post(self, request, *args, **kwargs):
+        from service.ticket.superadmin_edit import save_form
+        try:
+            tenant, user = request.META.get('HTTP_TENANTID'), request.META.get('HTTP_USERID')
+            ticket_id = kwargs['ticket_id']
+            account_base_service_ins.app_ticket_permission_check(tenant, request.META.get('HTTP_APPNAME'), ticket_id)
+            save_form(tenant, user, ticket_id, json.loads(request.body))
+            return api_response(0, '表单已修改，后台审计已记录', {})
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), {})
+        except Exception:
+            logger.error('Superadmin form edit failed: ticket=%s', kwargs.get('ticket_id'))
+            return api_response(-1, '强制编辑失败，请刷新后重试', {})
+
+
+class SuperAdminHistoryEditView(BaseView):
+    post_schema = Schema({'revision': str, 'reason': str, 'changes': dict})
+
+    def post(self, request, *args, **kwargs):
+        from service.ticket.superadmin_edit import save_history
+        try:
+            tenant, user = request.META.get('HTTP_TENANTID'), request.META.get('HTTP_USERID')
+            ticket_id = kwargs['ticket_id']
+            account_base_service_ins.app_ticket_permission_check(tenant, request.META.get('HTTP_APPNAME'), ticket_id)
+            save_history(tenant, user, ticket_id, kwargs['history_id'], json.loads(request.body))
+            return api_response(0, '流转记录已修改，后台审计已记录', {})
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), {})
+        except Exception:
+            logger.error('Superadmin history edit failed: ticket=%s', kwargs.get('ticket_id'))
+            return api_response(-1, '流转记录编辑失败，请刷新后重试', {})
+
+
+class SensitiveFieldRevealView(BaseView):
+    post_schema = Schema({'field_key': str})
+
+    def post(self, request, *args, **kwargs):
+        from apps.ticket.models import CustomField, Record
+        from service.ticket.sensitive_field import decrypt_value
+        from service.ticket.field_visibility import hidden_linked_fields
+        tenant, user = request.META.get('HTTP_TENANTID'), request.META.get('HTTP_USERID')
+        ticket_id = kwargs['ticket_id']
+        try:
+            data = json.loads(request.body)
+            account_base_service_ins.app_ticket_permission_check(tenant, request.META.get('HTTP_APPNAME'), ticket_id)
+            if not ticket_base_service_ins.ticket_view_permission_check(tenant, ticket_id, user):
+                raise CustomCommonException('没有查看该工单的权限')
+            rows, _ = ticket_base_service_ins.get_ticket_detail_form(tenant, user, ticket_id)
+            fields = [field for row in rows for field in row.get('children', [])]
+            target = next((field for field in fields if field['component_key'] == data['field_key']), None)
+            if not target or target['type'] != 'sensitive' or target.get('component_permission') == 'hidden':
+                raise CustomCommonException('当前节点不允许查看此敏感字段')
+            ticket = Record.objects.get(tenant_id=tenant, id=ticket_id)
+            from service.workflow.workflow_component_service import workflow_component_service_ins
+            definitions = workflow_component_service_ins.get_workflow_custom_fields(tenant, ticket.workflow_id, ticket.workflow_version_id)
+            values = {field['component_key']: field.get('props', {}).get('value') for field in fields}
+            permissions = {field['component_key']: 'hidden' for field in definitions if field['component_key'] not in values}
+            if data['field_key'] in hidden_linked_fields(definitions, values, permissions):
+                raise CustomCommonException('此敏感字段当前被联动隐藏')
+            stored = CustomField.objects.get(tenant_id=tenant, ticket_id=ticket_id, field_key=data['field_key'], field_type='sensitive')
+            value = decrypt_value(stored.rich_text_value, tenant, ticket_id, data['field_key']) if stored.rich_text_value else ''
+            logger.info('Sensitive field viewed: tenant=%s ticket=%s field=%s user=%s', tenant, ticket_id, data['field_key'], user)
+            response = api_response(0, '', {'value': value})
+        except CustomCommonException as exc:
+            response = api_response(-1, str(exc), {})
+        except Exception:
+            response = api_response(-1, '敏感字段读取失败', {})
+        response['Cache-Control'] = 'no-store, private'
+        response['Pragma'] = 'no-cache'
+        return response
+
+
+class InlineTableResolveView(BaseView):
+    post_schema = Schema({
+        'workflow_id': str, 'version_id': str, 'field_key': str, 'row': dict,
+        Optional('ticket_id'): Or(str, None),
+    })
+
+    def post(self, request, *args, **kwargs):
+        from apps.workflow.models import Component, Version, Node as WorkflowNode
+        from apps.ticket.models import Record, Node
+        from service.ticket.inline_table_service import normalize_table, resolve_external
+        from service.ticket.ticket_field_service import ticket_field_service_ins
+        from service.workflow.workflow_permission_service import workflow_permission_service_ins
+        data = json.loads(request.body)
+        tenant, user = request.META.get('HTTP_TENANTID'), request.META.get('HTTP_USERID')
+        try:
+            version = Version.objects.get(tenant_id=tenant, workflow_id=data['workflow_id'], id=data['version_id'])
+            workflow_permission_service_ins.app_workflow_permission_check(tenant, version.workflow_id, version.id, request.META.get('HTTP_APPNAME'))
+            if data.get('ticket_id'):
+                ticket = Record.objects.get(tenant_id=tenant, id=data['ticket_id'], workflow_id=version.workflow_id, workflow_version_id=version.id)
+                from apps.account.models import User as AccountUser
+                superadmin = AccountUser.objects.filter(tenant_id=tenant, id=user, type='admin', is_active=True).exists()
+                if not superadmin and not ticket_base_service_ins.ticket_assignee_permission_check(tenant, ticket.id, user):
+                    raise CustomCommonException('没有编辑当前工单的权限')
+                nodes = Node.objects.filter(tenant_id=tenant, ticket_id=ticket.id, is_active=True).select_related('node')
+                allowed = any((superadmin or str(user) in (node.assignee or '').split(',')) and
+                    (node.node.props or {}).get('field_permissions', {}).get(data['field_key']) in
+                    (('readonly', 'optional', 'required') if superadmin else ('optional', 'required')) for node in nodes)
+                fields = ticket_field_service_ins.get_ticket_all_field_value(tenant, ticket.id)
+            else:
+                if version.type == 'archived':
+                    raise CustomCommonException('流程版本已归档')
+                start = WorkflowNode.objects.get(tenant_id=tenant, workflow_id=version.workflow_id, version_id=version.id, type='start')
+                allowed = (start.props or {}).get('field_permissions', {}).get(data['field_key']) in ('optional', 'required')
+                fields = {}
+            if not allowed:
+                raise CustomCommonException('当前节点没有该内联表的编辑权限')
+            component = Component.objects.get(tenant_id=tenant, workflow_id=version.workflow_id, version_id=version.id, component_key=data['field_key'], type='inline_table')
+            table = normalize_table({'rows': [data['row']]}, component.props, draft=True, tenant_id=tenant, ticket_id=data.get('ticket_id'))
+            result = resolve_external(table, component.props, ticket_field_service_ins.json_safe_ticket_fields(fields), ticket_field_service_ins.fetch_external_data_source_value, data['field_key'])
+            return api_response(0, '', {'row': result['rows'][0]})
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), {})
+        except Exception:
+            logger.error('Inline table external data resolution failed')
+            return api_response(-1, '内联表数据加载失败，请检查流程配置或权限', {})
+
+
+class TicketBatchCloseView(BaseView):
+    post_schema = Schema({
+        'ticket_ids': And([str], lambda values: 0 < len(values) <= 100),
+        'comment': And(str, lambda value: 0 < len(value.strip()) <= 1000),
+    })
+
+    def post(self, request, *args, **kwargs):
+        from django.db import transaction
+        data = json.loads(request.body)
+        tenant_id, user_id = request.META.get('HTTP_TENANTID'), request.META.get('HTTP_USERID')
+        results = []
+        for value in dict.fromkeys(data['ticket_ids']):
+            try:
+                ticket_id = str(uuid.UUID(value))
+                with transaction.atomic():
+                    ticket_base_service_ins.handle_ticket(tenant_id, request.META.get('HTTP_APPNAME'), ticket_id, user_id,
+                        {'action_type': 'force_close', 'action_props': {'comment': data['comment'].strip()}})
+                results.append({'ticket_id': value, 'success': True})
+            except CustomCommonException as exc:
+                results.append({'ticket_id': value, 'success': False, 'message': str(exc)})
+            except Exception:
+                logger.error('Batch close failed for ticket %s', value)
+                results.append({'ticket_id': value, 'success': False, 'message': '关闭失败，工单不存在、状态已变化或服务异常'})
+        return api_response(0, '', {'results': results, 'closed_count': sum(item['success'] for item in results)})
+
 
 class TicketFlowHistoryView(BaseView):
     def get(self, request, *args, **kwargs):
@@ -624,6 +791,8 @@ class TicketCurrentNodeInfosView(BaseView):
         user_id = request.META.get('HTTP_USERID')
         try:
             account_base_service_ins.app_ticket_permission_check(tenant_id, app_name, ticket_id)
+            if not ticket_base_service_ins.ticket_view_permission_check(tenant_id, ticket_id, user_id):
+                return api_response(-1, '没有查看该工单的权限', {})
             current_node_infos = ticket_node_service_ins.get_ticket_current_nodes(tenant_id, ticket_id)
             result_list = []
             for current_node_info in current_node_infos:

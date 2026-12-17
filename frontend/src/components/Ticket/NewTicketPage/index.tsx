@@ -19,7 +19,7 @@ function NewTicketPage() {
 
   const handleTicketCreated = (ticketId: string, actionType?: string) => {
     if (actionType !== 'save_draft') showMessage('工单创建成功', 'success');
-    navigate(`/ticket/${ticketId}`);
+    navigate(actionType === 'save_draft' ? `/ticket/${ticketId}` : '/ticket/duty');
   };
 
   if (!workflowId) {

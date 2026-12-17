@@ -14,7 +14,7 @@ import {
 
 
 
-const CustomNode = ({ data, selected }: NodeProps) => {
+const CustomNode = ({ data, selected, isConnectable }: NodeProps) => {
     const [isEditing, setIsEditing] = useState(false);
     const [editName, setEditName] = useState((data as any)?.properties?.name || '节点');
     const [showHandles, setShowHandles] = useState(false);
@@ -28,7 +28,6 @@ const CustomNode = ({ data, selected }: NodeProps) => {
 
     const getNodeIcon = (nodeType: string, isIconOnlyNode: boolean = false) => {
         const fontSize = isIconOnlyNode ? 18 : 12;
-        console.log('nodeTypenodeType:', nodeType);
         switch (nodeType) {
             case 'start':
                 return <StartIcon sx={{ fontSize, color: '#4caf50' }} />;
@@ -37,7 +36,7 @@ const CustomNode = ({ data, selected }: NodeProps) => {
             case 'parallel':
                 return <ParallelIcon sx={{ fontSize, color: '#ff9800' }} />;
             case 'exclusive':
-                return <ExclusiveIcon sx={{ fontSize, color: '#9c27b0' }} />;
+                return <ExclusiveIcon sx={{ fontSize, color: '#9c27b0', transform: 'rotate(90deg)' }} />;
             case 'timer':
                 return <TimerIcon sx={{ fontSize, color: '#2196f3' }} />;
             case 'hook':
@@ -81,16 +80,21 @@ const CustomNode = ({ data, selected }: NodeProps) => {
     const isIconOnly = nodeType === 'timer' || nodeType === 'hook';
     // start/end 变量未使用，移除
 
+    // Enlarge ports only while hovering; preserve the original idle appearance.
     const rectHandleCommon = {
-        opacity: showHandles ? 1 : 0,
+        opacity: isConnectable && !data.readOnly && showHandles ? 1 : 0,
+        pointerEvents: isConnectable && !data.readOnly && showHandles ? 'all' as const : 'none' as const,
         transition: 'opacity 0.2s',
-        width: 3,
-        height: 3,
+        width: showHandles ? 12 : 3,
+        height: showHandles ? 12 : 3,
         backgroundColor: '#1976d2',
+        border: '2px solid white',
+        boxShadow: 'none',
         borderRadius: '50%',
-        margin: '-1px',
-        minWidth: '3px',
-        minHeight: '3px'
+        minWidth: showHandles ? '12px' : '3px',
+        minHeight: showHandles ? '12px' : '3px',
+        zIndex: 100,
+        cursor: 'crosshair',
     };
 
 
@@ -130,10 +134,10 @@ const CustomNode = ({ data, selected }: NodeProps) => {
                 >
                     {getNodeIcon(nodeType, true)}
                 </Box>
-                <Handle id="top" type="source" position={Position.Top} style={{ ...rectHandleCommon }} />
-                <Handle id="bottom" type="source" position={Position.Bottom} style={{ ...rectHandleCommon }} />
-                <Handle id="left" type="source" position={Position.Left} style={{ ...rectHandleCommon }} />
-                <Handle id="right" type="source" position={Position.Right} style={{ ...rectHandleCommon }} />
+                <Handle id="top" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Top} style={{ ...rectHandleCommon }} />
+                <Handle id="bottom" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Bottom} style={{ ...rectHandleCommon }} />
+                <Handle id="left" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Left} style={{ ...rectHandleCommon }} />
+                <Handle id="right" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Right} style={{ ...rectHandleCommon }} />
             </Box>
         ) : isDiamond ? (
             <Box
@@ -153,7 +157,7 @@ const CustomNode = ({ data, selected }: NodeProps) => {
                 {/* 旋转的矩形作为菱形 */}
                 <Box
                     sx={{
-                        width: 28, // 80 * 0.707 ≈ 56 (考虑旋转后的视觉效果)
+                        width: 28,
                         height: 28,
                         border: `2px solid ${borderColor}`,
                         backgroundColor: 'transparent',
@@ -172,10 +176,10 @@ const CustomNode = ({ data, selected }: NodeProps) => {
                         {getNodeIcon(nodeType)}
                     </Box>
                 </Box>
-                <Handle id="top" type="source" position={Position.Top} style={{ ...rectHandleCommon }} />
-                <Handle id="bottom" type="source" position={Position.Bottom} style={{ ...rectHandleCommon }} />
-                <Handle id="left" type="source" position={Position.Left} style={{ ...rectHandleCommon }} />
-                <Handle id="right" type="source" position={Position.Right} style={{ ...rectHandleCommon }} />
+                <Handle id="top" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Top} style={{ ...rectHandleCommon }} />
+                <Handle id="bottom" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Bottom} style={{ ...rectHandleCommon }} />
+                <Handle id="left" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Left} style={{ ...rectHandleCommon }} />
+                <Handle id="right" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Right} style={{ ...rectHandleCommon }} />
             </Box>
         ) : (
             // 普通矩形节点
@@ -199,11 +203,11 @@ const CustomNode = ({ data, selected }: NodeProps) => {
                 onMouseEnter={() => setShowHandles(true)}
                 onMouseLeave={() => setShowHandles(false)}
             >
-                <Handle id="top" type="source" position={Position.Top} style={{ ...rectHandleCommon }} />
-                <Handle id="bottom" type="source" position={Position.Bottom} style={{ ...rectHandleCommon }} />
-                <Handle id="left" type="source" position={Position.Left} style={{ ...rectHandleCommon }} />
+                <Handle id="top" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Top} style={{ ...rectHandleCommon }} />
+                <Handle id="bottom" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Bottom} style={{ ...rectHandleCommon }} />
+                <Handle id="left" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Left} style={{ ...rectHandleCommon }} />
                 {/* 右侧连接点 */}
-                <Handle id="right" type="source" position={Position.Right} style={{ ...rectHandleCommon }} />
+                <Handle id="right" type="source" isConnectable={isConnectable && !data.readOnly} position={Position.Right} style={{ ...rectHandleCommon }} />
                 <Box
                     sx={{
                         width: 30,

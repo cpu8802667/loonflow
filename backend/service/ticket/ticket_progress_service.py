@@ -100,7 +100,7 @@ def get_ticket_flow_steps(tenant_id, ticket_id):
                 ids = []  # Do not execute hooks or randomly allocate future assignees on GET.
         ids = valid_user_ids(ids)
         all_ids.update(ids)
-        steps.append(dict(id=node_id, name=node.name, status=state,
+        steps.append(dict(id=node_id, name=node.name, node_type=node.type, status=state,
                           assignee_source=assignee_source, user_ids=ids))
 
     users = {str(u.id): dict(id=str(u.id), name=u.name, alias=u.alias, phone=u.phone, email=u.email)
@@ -132,7 +132,7 @@ def get_creation_flow_steps(tenant_id, workflow_id, version_id, operator_id):
         elif kind not in ('user', 'users'):
             ids = []
         users = User.objects.filter(tenant_id=tenant_id, id__in=valid_user_ids(ids)).order_by('id')
-        steps.append(dict(id=str(node.id), name=node.name,
+        steps.append(dict(id=str(node.id), name=node.name, node_type=node.type,
                           status='current' if node.type == 'start' else 'pending', assignee_source='configured',
                           processors=[dict(id=str(u.id), name=u.name, alias=u.alias, phone=u.phone, email=u.email) for u in users[:3]],
                           processor_count=users.count()))

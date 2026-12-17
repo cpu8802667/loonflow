@@ -181,10 +181,10 @@ class TicketNodeService(BaseService):
                 if source_assignee_id in exist_assignee_list:
                     new_assignee_list = [target_assignee_id if user_id == source_assignee_id else user_id for user_id in exist_assignee_list]
                     new_assignee = ",".join(new_assignee_list)
-                    currnet_all_assignee_result = exist_ticket_node_record.all_assignee_result
+                    currnet_all_assignee_result = dict(exist_ticket_node_record.all_assignee_result or {})
                     if currnet_all_assignee_result:
                         value = currnet_all_assignee_result.get(source_assignee_id)
-                        currnet_all_assignee_result.pop(source_assignee_id)
+                        currnet_all_assignee_result.pop(source_assignee_id, None)
                         currnet_all_assignee_result[target_assignee_id] = value
                 else:
                     raise CustomCommonException("Source assignee not found")
@@ -192,11 +192,11 @@ class TicketNodeService(BaseService):
             else:
                 # all assignee replace
                 new_assignee = target_assignee_id
-                currnet_all_assignee_result = exist_ticket_node_record.all_assignee_result
-                if currnet_all_assignee_result:
-                    for key, value in currnet_all_assignee_result.items():
-                        if not value:
-                            currnet_all_assignee_result.pop(key)
+                # Preserve completed results; replace all pending assignees safely.
+                currnet_all_assignee_result = {
+                    key: value for key, value in (exist_ticket_node_record.all_assignee_result or {}).items()
+                    if value
+                }
                 currnet_all_assignee_result[target_assignee_id] = ''
                 exist_ticket_node_record.all_assignee_result = currnet_all_assignee_result
             

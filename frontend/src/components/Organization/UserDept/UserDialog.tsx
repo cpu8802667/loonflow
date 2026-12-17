@@ -4,6 +4,7 @@ import {
     Autocomplete, CircularProgress, Checkbox, FormControlLabel, Box, InputAdornment, RadioGroup, Radio
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
+import { useSelector } from 'react-redux';
 import useSnackbar from '../../../hooks/useSnackbar';
 import { debounce } from 'lodash';
 import { getUserDetail, addUser, updateUser } from '../../../services/user'; // 假设的API服务
@@ -38,6 +39,7 @@ interface UserDialogProps {
 const UserDialog: React.FC<UserDialogProps> = ({ open, onClose, userId, selectedDeptId }) => {
     const { t } = useTranslation();
     const { showMessage } = useSnackbar();
+    const isSuperadmin = useSelector((state: any) => state.auth.user?.type === 'admin');
 
     const [loading, setLoading] = useState(false);
     const [formLoading, setFormLoading] = useState(false);
@@ -48,7 +50,7 @@ const UserDialog: React.FC<UserDialogProps> = ({ open, onClose, userId, selected
         phone: '',
         password: '',
         password1: '',
-        type: '',
+        type: 'normal',
         isActive: true,
     }), []);
 
@@ -313,8 +315,8 @@ const UserDialog: React.FC<UserDialogProps> = ({ open, onClose, userId, selected
                                         value={formData.type}
                                         onChange={(e) => handleChange(e, "type")}
                                     >
-                                        <FormControlLabel value="admin" control={<Radio />} label={t('common.admin')} />
-                                        <FormControlLabel value="workflow_admin" control={<Radio />} label={t('common.workflow_admin')} />
+                                        {isSuperadmin && <FormControlLabel value="admin" control={<Radio />} label="超级管理员" />}
+                                        {formData.type === 'workflow_admin' && <FormControlLabel value="workflow_admin" control={<Radio />} label="原流程管理员（权限改由菜单角色配置）" disabled />}
                                         <FormControlLabel value="normal" control={<Radio />} label={t('common.normal')} />
                                     </RadioGroup>
                                 }

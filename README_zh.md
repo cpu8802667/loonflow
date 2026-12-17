@@ -1,3 +1,7 @@
+# aioflow
+
+aioflow 基于 [Loonflow](https://github.com/blackholll/loonflow) 二次开发，遵循 GNU AGPLv3 协议，保留原项目版权及许可声明。品牌名称于 2026-12-17 调整；以下保留原项目介绍及授权说明。
+
 # loonflow 3.0 - 智能化、可视化的流程自动化系统
 致力于提供企业级的统一工作流解决方案
 

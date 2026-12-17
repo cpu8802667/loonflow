@@ -23,7 +23,7 @@
   "comment": "留言",
   "operationTime": "操作时间",
   "actionName": {
-    "force_forward": "强制转发",
+    "force_forward": "强制指派",
     "force_close": "强制关闭",
     "force_alter_node": "强制变更节点",
     "add_comment": "添加留言",
