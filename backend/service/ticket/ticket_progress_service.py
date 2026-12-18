@@ -100,13 +100,19 @@ def get_ticket_flow_steps(tenant_id, ticket_id):
                 ids = []  # Do not execute hooks or randomly allocate future assignees on GET.
         ids = valid_user_ids(ids)
         all_ids.update(ids)
-        steps.append(dict(id=node_id, name=node.name, node_type=node.type, status=state,
+        steps.append(dict(id=node_id, name=node.name, node_type=node.type, assignee_type=node.props.get('assignee_type'), status=state,
                           assignee_source=assignee_source, user_ids=ids))
 
     users = {str(u.id): dict(id=str(u.id), name=u.name, alias=u.alias, phone=u.phone, email=u.email)
              for u in User.objects.filter(tenant_id=tenant_id, id__in=all_ids)}
     for step in steps:
-        people = [users[user_id] for user_id in step.pop('user_ids') if user_id in users]
+        people = [dict(users[user_id]) for user_id in step.pop('user_ids') if user_id in users]
+        active = current.get(step['id'])
+        if active:
+            origins = (active.label or {}).get('leave_origins', {})
+            source_names = {str(person.id): person.alias or person.name for person in User.objects.filter(tenant_id=tenant_id, id__in=list(origins))}
+            for person in people:
+                person['delegated_for'] = [source_names[source] for source, target in origins.items() if str(target) == person['id'] and source in source_names]
         step.update(processors=people[:3], processor_count=len(people))
     return steps
 

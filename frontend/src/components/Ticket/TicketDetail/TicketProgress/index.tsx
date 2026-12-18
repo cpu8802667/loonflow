@@ -5,6 +5,7 @@ import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogCont
 import { useTranslation } from 'react-i18next';
 import { getTicketProgress } from '../../../../services/ticket';
 import { ITicketProgressStep } from '../../../../types/ticket';
+import ChildNodeProgress from './ChildNodeProgress';
 
 interface Props { ticketId?: string; refreshToken?: number; initialSteps?: ITicketProgressStep[]; }
 
@@ -82,16 +83,19 @@ export default function TicketProgress({ ticketId, refreshToken, initialSteps }:
       <Dialog open={!!selected} onClose={() => setSelectedId(null)} fullWidth maxWidth="sm" aria-labelledby="ticket-progress-node-title">
         <DialogTitle id="ticket-progress-node-title">{selected?.name}</DialogTitle>
         <DialogContent dividers>
+          {selected?.assigneeType === 'childticket' && ticketId ? <ChildNodeProgress ticketId={ticketId} nodeId={selected.id} /> : <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {selected && t('ticket.progress.' + selected.status)} · {t(selected?.assigneeSource === 'configured' ? 'ticket.progress.candidates' : 'ticket.progress.processors')}
           </Typography>
           {selected?.processors.map(person => <Box key={person.id} sx={{ mb: 2, p: 2, bgcolor: 'action.hover', borderRadius: 1, overflowWrap: 'anywhere' }}>
             <Typography fontWeight={600}>{person.name}{person.alias ? ` (${person.alias})` : ''}</Typography>
+            {!!person.delegatedFor?.length && <Typography variant="body2" color="primary">休假接管：代{person.delegatedFor.join('、')}处理</Typography>}
             <Typography variant="body2">{t('ticket.progress.phone')}：{person.phone || t('ticket.progress.empty')}</Typography>
             <Typography variant="body2">{t('ticket.progress.email')}：{person.email || t('ticket.progress.empty')}</Typography>
           </Box>)}
           {selected?.processors.length === 0 && <Typography color="text.secondary">{t('ticket.progress.noProcessors')}</Typography>}
           {!!selected && selected.processorCount > 3 && <Typography variant="caption" color="text.secondary">{t('ticket.progress.topThree', { count: selected.processorCount })}</Typography>}
+          </>}
         </DialogContent>
         <DialogActions><Button onClick={() => setSelectedId(null)}>{t('ticket.progress.close')}</Button></DialogActions>
       </Dialog>

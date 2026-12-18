@@ -10,7 +10,7 @@ export function actionColor(type = '', name = ''): string {
 }
 
 function dimensions(node: Node) {
-    const small = ['hook', 'timer', 'parallel', 'exclusive'].includes(node.type || '');
+    const small = ['hook', 'timer', 'parallel', 'exclusive'].includes(node.type || '') || (node.data?.properties as any)?.assigneeType === 'childticket';
     return { width: node.measured?.width || node.width || (small ? 40 : 104),
         height: node.measured?.height || node.height || (small ? 40 : 34) };
 }

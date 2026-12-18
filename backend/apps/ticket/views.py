@@ -41,6 +41,8 @@ class TicketListView(BaseView):
     post_schema = Schema({
         'workflow_id': str,
         'action_id': str,
+        Optional('child_task_key'): str,
+        Optional('child_batch_id'): str,
         Optional('parent_ticket_id'): str,
         Optional('parent_ticket_node_id'): str,
         Optional('fields'): object,

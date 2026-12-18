@@ -51,7 +51,7 @@ class Node(BaseCommonModel):
     ticket = models.ForeignKey(Record, db_constraint=False, on_delete=models.DO_NOTHING, related_name="ticket_node_ticket")
     node = models.ForeignKey(WorkflowNode, db_constraint=False, on_delete=models.DO_NOTHING, related_name="ticket_node_node")
     assignee_type = models.CharField('assignee type', max_length=50, null=True) # user, hook, timer etc.
-    assignee = models.CharField('assignee', max_length=2000, default='', null=True) # if user,  joined by ','
+    assignee = models.TextField('assignee', default='', null=True) # if user,  joined by ','
     is_active = models.BooleanField('is active', default=True, help_text='whether the node is active')
     in_consult = models.BooleanField('in consult status', default=False, help_text='whether in consult status')
     in_parallel = models.BooleanField('in parallel status', default=False, help_text='whether in parallel status')
@@ -63,6 +63,29 @@ class Node(BaseCommonModel):
     all_assignee_result = models.JSONField('all assignee result', blank=True)
 
 
+class ChildTicketBatch(BaseCommonModel):
+    parent = models.ForeignKey(Record, on_delete=models.DO_NOTHING, db_constraint=False, related_name='child_batches')
+    node = models.ForeignKey(WorkflowNode, on_delete=models.DO_NOTHING, db_constraint=False)
+    active = models.BooleanField(default=True)
+    state = models.CharField(max_length=30, default='waiting')
+    config = models.JSONField(default=dict)
+    error = models.CharField(max_length=500, default='')
+
+
+class ChildTicketTask(BaseCommonModel):
+    batch = models.ForeignKey(ChildTicketBatch, on_delete=models.CASCADE, related_name='tasks')
+    task_key = models.CharField(max_length=100)
+    name = models.CharField(max_length=200)
+    child = models.ForeignKey(Record, null=True, on_delete=models.SET_NULL, db_constraint=False, related_name='parent_tasks')
+    child_id_snapshot = models.UUIDField(null=True)
+    state = models.CharField(max_length=30, default='pending')
+    payload = models.JSONField(default=dict)
+    error = models.CharField(max_length=500, default='')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['batch', 'task_key'], name='unique_child_task_per_batch')]
+
+
 class FlowHistory(BaseCommonModel):
     """
     ticket;s flow log record
@@ -72,6 +95,7 @@ class FlowHistory(BaseCommonModel):
         ('user', 'user'),
         ('hook', 'hook'),
         ('timer', 'timer'),
+        ('system', 'system'),
     ]
 
     ACTION_TYPE_CHOICE = [

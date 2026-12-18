@@ -38,7 +38,7 @@ VIEW_PERMISSIONS = {
     **dict.fromkeys(['AuthConfigView', 'AuthConfigDetailView'], 'setting_authentication'),
     **dict.fromkeys(['MailSettingsView', 'SmtpSettingsView', 'SMTPSettingsView', 'MailConfigView'], 'setting_mail'),
     **dict.fromkeys(['WorkflowView', 'WorkflowVersionsView', 'WorkflowVersionDetailView', 'WorkflowDetailView',
-        'WorkflowDraftsView', 'WorkflowDraftDetailView', 'WorkflowBranchPreviewView', 'WorkflowLifecycleView'], 'workflow_manage'),
+        'WorkflowDraftsView', 'WorkflowDraftDetailView', 'WorkflowBranchPreviewView', 'WorkflowLifecycleView', 'WorkflowChildMappingPreviewView'], 'workflow_manage'),
 }
 
 

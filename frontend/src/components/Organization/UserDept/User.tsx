@@ -12,6 +12,7 @@ import useSnackbar from '../../../hooks/useSnackbar';
 import { getDeptTree } from '../../../services/dept';
 import { deleteUser, getUsers, resetUserPassword } from '../../../services/user';
 import UserDialog from './UserDialog';
+import LeaveTakeoverDialog from '../../commonComponents/LeaveTakeoverDialog';
 
 
 interface Department {
@@ -30,6 +31,7 @@ interface basicUser {
 
 
 function User() {
+    const [takeoverUser, setTakeoverUser] = useState<IUser | null>(null);
     const [selectedDept, setSelectedDept] = useState<string>('00000000-0000-0000-0000-000000000000');
     const [page, setPage] = useState(1);
     const [perPage, setPerPage] = useState(10);
@@ -348,6 +350,7 @@ function User() {
                                             <TableCell>
                                                 <Box sx={{ display: 'flex', gap: 1 }}>
                                                     <Button size="small" startIcon={<EditIcon />} onClick={() => handleOpenEditUserDialog(user.id)}>{t('common.edit')}</Button>
+                                                    <Button size="small" onClick={() => setTakeoverUser(user)}>休假接管</Button>
                                                     <Button size="small" startIcon={<LockResetIcon />} color="warning" onClick={() => handleResetPasswordClick(user)}>{t('user.resetPassword')}</Button>
                                                     <Button size="small" startIcon={<DeleteIcon />} color="error" onClick={() => handleDeleteUserClick(user)}>{t('common.delete')}</Button>
                                                 </Box>
@@ -405,6 +408,7 @@ function User() {
                 </DialogActions>
             </Dialog>
 
+            <LeaveTakeoverDialog open={!!takeoverUser} userId={takeoverUser?.id} userName={takeoverUser?.name} onClose={() => setTakeoverUser(null)} />
         </div>
     );
 }

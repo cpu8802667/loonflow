@@ -36,6 +36,7 @@ import { ISimpleUser } from '../../../types/user';
 import { IFormSchema } from '../../../types/workflow';
 import ConditionExpressionEditor from './ConditionExpressionEditor';
 import GatewayBranches from './GatewayBranches';
+import ChildTicketConfig from './ChildTicketConfig';
 
 interface PropertyPanelProps {
     element: Node | Edge | null;
@@ -659,7 +660,8 @@ class externalAssigneeView(View):
                         fullWidth
                     />
 
-                    {properties.type === 'normal' && (
+                    {properties.type === 'normal' && properties.assigneeType === 'childticket' && <><Typography variant="subtitle2" color="primary">高级节点 · 子工单</Typography><ChildTicketConfig properties={properties} schema={formSchema} onChange={updateProperties} /></>}
+                    {properties.type === 'normal' && properties.assigneeType !== 'childticket' && (
                         <>
                             <Autocomplete
                                 options={assigneeTypeOptions}
@@ -670,7 +672,7 @@ class externalAssigneeView(View):
                                 size="small"
                                 fullWidth
                             />
-                            {renderAssigneeInput()}
+                            {properties.assigneeType === 'childticket' ? <ChildTicketConfig properties={properties} schema={formSchema} onChange={updateProperties} /> : renderAssigneeInput()}
                             <Autocomplete
                                 options={assignmentStrategyOptions}
                                 getOptionLabel={(option) => option.name}

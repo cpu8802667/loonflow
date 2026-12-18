@@ -8,7 +8,10 @@ from apps.workflow.branch_views import WorkflowBranchPreviewView
 
 from apps.workflow.lifecycle_views import WorkflowLifecycleView
 
+from apps.workflow.child_views import WorkflowChildMappingPreviewView
+
 urlpatterns = [
+    path('/child_mapping_preview', WorkflowChildMappingPreviewView.as_view()),
     path('/<uuid:workflow_id>/lifecycle', WorkflowLifecycleView.as_view()),
     path('/branch_preview', WorkflowBranchPreviewView.as_view()),
     path('/drafts', WorkflowDraftsView.as_view()),

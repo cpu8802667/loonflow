@@ -151,7 +151,7 @@ function WorkflowDetailEditor() {
                 const newWorkflowId = response.data.workflowId;
                 navigate(`/workflow/${newWorkflowId}?version_name=${versionName}`)
             } else {
-                showMessage(t('workflow.releaseWorkflowFailed'), 'error');
+                showMessage(response.msg || t('workflow.releaseWorkflowFail'), 'error');
             }
         } else {
             // update workflow
@@ -162,12 +162,12 @@ function WorkflowDetailEditor() {
                 await draft.archive();
                 navigate(`/workflow/${workflowId}?version_name=${versionName}`)
             } else {
-                showMessage(t('common.releaseWorkflowFailed'), 'error');
+                showMessage(response.msg || t('workflow.releaseWorkflowFail'), 'error');
             }
         }
 
-        } catch {
-            showMessage(t('workflow.releaseWorkflowFailed'), 'error');
+        } catch (error: any) {
+            showMessage(error.response?.data?.msg || error.message || t('workflow.releaseWorkflowFail'), 'error');
         } finally {
             setPublishing(false);
         }

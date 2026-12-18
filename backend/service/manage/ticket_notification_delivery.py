@@ -8,7 +8,7 @@ from service.ticket.ticket_field_service import ticket_field_service_ins
 from service.common.common_service import common_service_ins
 from service.util.encrypt_service import encrypt_service_ins
 from service.manage.enterprise_notification import AppSender
-from service.manage.ticket_notification_template import build_wecom_ticket_text
+from service.manage.ticket_notification_template import build_wecom_ticket_text, markdown_value, short_text
 from service.exception.custom_common_exception import CustomCommonException
 
 logger = logging.getLogger('django')
@@ -35,6 +35,8 @@ def deliver_ticket_notification(tenant_id, ticket_id, target_node_id):
         return skipped('target_node_has_no_user_assignees')
     ids = [value for value in (node.assignee or '').split(',') if value]
     users = list(User.objects.filter(tenant_id=tenant_id, id__in=ids, is_active=True))
+    origins = (node.label or {}).get('leave_origins', {})
+    original_names = {str(person.id): person.alias or person.name for person in User.objects.filter(tenant_id=tenant_id, id__in=list(origins))}
     if not users:
         return skipped('no_active_assignee_users')
     channels = list(Notification.objects.filter(tenant_id=tenant_id, id__in=[value for value in config.channels.split(',') if value]))
@@ -62,10 +64,13 @@ def deliver_ticket_notification(tenant_id, ticket_id, target_node_id):
                 channel_text = build_wecom_ticket_text(ticket, node) if channel.type == 'wecom' else text
                 for user in users:
                     try:
+                        names = [original_names[source] for source, target in origins.items() if str(target) == str(user.id) and source in original_names]
+                        prefix = '休假接管：请代' + short_text('、'.join(names), 100) + '处理此工单。' if names else ''
+                        recipient_text = ((markdown_value(prefix) if channel.type == 'wecom' else prefix) + '\n' + channel_text) if prefix else channel_text
                         if channel.type == 'wecom':
-                            sender.send(sender.recipient(user), channel_text, markdown=True)
+                            sender.send(sender.recipient(user), recipient_text, markdown=True)
                         else:
-                            sender.send(sender.recipient(user), channel_text)
+                            sender.send(sender.recipient(user), recipient_text)
                         sent += 1
                     except CustomCommonException as exc:
                         errors.append(f'{channel.name}: {exc}')

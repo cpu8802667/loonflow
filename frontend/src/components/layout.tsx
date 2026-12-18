@@ -50,6 +50,7 @@ import {
   updateMyProfile,
 } from '../services/user';
 import { logoutState } from '../store/authSlice';
+import LeaveTakeoverDialog from './commonComponents/LeaveTakeoverDialog';
 import { removeCookie } from '../utils/cookie';
 import MenuList from './MenuList';
 
@@ -80,6 +81,7 @@ const Layout = ({ children }: LayoutProps) => {
   const [openAboutDialog, setOpenAboutDialog] = React.useState(false);
   const [openFeedbackDialog, setOpenFeedbackDialog] = React.useState(false);
   const [openUserInfo, setOpenUserInfo] = React.useState(false);
+  const [openLeaveTakeover, setOpenLeaveTakeover] = React.useState(false);
   const [language, setLanguage] = React.useState(i18n.language);
   const [tabValue, setTabValue] = React.useState(0);
   const [passwordForm, setPasswordForm] = React.useState({
@@ -419,11 +421,13 @@ const Layout = ({ children }: LayoutProps) => {
               onClose={handleUserMenuClose}
             >
               <MenuItem onClick={handleOpenUserInfo}>{t('common.userInfo')}</MenuItem>
+              <MenuItem onClick={() => { handleUserMenuClose(); setOpenLeaveTakeover(true); }}>休假接管</MenuItem>
               <MenuItem onClick={handleLogout}>{t('common.logout')}</MenuItem>
             </Menu>
           </div>
         </Toolbar>
       </AppBar>
+      <LeaveTakeoverDialog open={openLeaveTakeover} onClose={() => setOpenLeaveTakeover(false)} />
       <Dialog open={openUserInfo} onClose={handleCloseUserInfo} maxWidth="md" fullWidth>
         <DialogTitle>{t('common.userInfo')}</DialogTitle>
         <DialogContent>

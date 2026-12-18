@@ -20,6 +20,12 @@ app.config_from_object('django.conf:settings', namespace='CELERY')
 # Load task modules from all registered Django app configs.
 app.autodiscover_tasks()
 
+
+@app.task
+def leave_takeover_start(tenant_id, user_id, revision, actor_id):
+    from service.account.leave_takeover import transfer
+    return transfer(tenant_id, user_id, revision, actor_id)
+
 import requests
 from django.conf import settings
 from io import StringIO
@@ -168,3 +174,10 @@ def flow_action_hook_task(tenant_id:str, ticket_id: str, event_type:str, workflo
             requests.post(hook_url, headers=headers, json=dict(type="flow_action_hook", event_type=event_type))
     return True
     
+
+
+@app.task
+def child_ticket_task(tenant_id, ticket_id):
+    from service.ticket.child_tickets import reconcile
+    reconcile(tenant_id, ticket_id)
+    return True

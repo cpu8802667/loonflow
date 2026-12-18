@@ -11,3 +11,4 @@
    field_visibility
    sensitive_field
    branch_conditions
+   child_tickets

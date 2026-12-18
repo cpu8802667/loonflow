@@ -20,6 +20,8 @@ export default function TicketFlowHistory({ ticketId, refreshToken, canEdit = fa
   const [processorId, setProcessorId] = useState(''), [reason, setReason] = useState(''), [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false), [reload, setReload] = useState(0);
   const { t } = useTranslation();
+  const displayAction = (item: ITicketFlowHistoryItem) => item.actionName || (item.processorInfo?.processorType === 'system' && item.actionType === 'other'
+    ? '系统处理' : t('ticket.actionName.' + item.actionType, { defaultValue: '其他操作' }));
   useEffect(() => {
     let cancelled = false;
     setItems([]); setError(false); setLoading(!!ticketId);
@@ -32,7 +34,7 @@ export default function TicketFlowHistory({ ticketId, refreshToken, canEdit = fa
     return () => { cancelled = true; };
   }, [ticketId, refreshToken, reload]);
   const openEdit = (item: ITicketFlowHistoryItem) => {
-    setEditing(item); setComment(item.comment || ''); setActionName(item.actionName || t('ticket.actionName.' + item.actionType));
+    setEditing(item); setComment(item.comment || ''); setActionName(displayAction(item));
     setOperationTime(localTime(item.createdAt)); setProcessorId(item.processorInfo?.processorType === 'user' ? item.processorInfo.processor : '');
     setReason(''); setSaveError('');
   };
@@ -40,7 +42,7 @@ export default function TicketFlowHistory({ ticketId, refreshToken, canEdit = fa
     if (!ticketId || !editing || saving) return;
     if (!reason.trim()) { setSaveError('请填写强制编辑原因'); return; }
     const changes: Record<string, any> = { comment };
-    if (actionName !== (editing.actionName || t('ticket.actionName.' + editing.actionType))) changes.actionName = actionName;
+    if (actionName !== displayAction(editing)) changes.actionName = actionName;
     if (processorId && processorId !== editing.processorInfo?.processor) changes.processorId = processorId;
     if (operationTime !== localTime(editing.createdAt)) {
       const date = new Date(operationTime);
@@ -72,9 +74,11 @@ export default function TicketFlowHistory({ ticketId, refreshToken, canEdit = fa
         <TableBody>{items.map(item => <TableRow key={item.id} hover>
           <TableCell>{item.nodeInfo?.name || '—'}</TableCell>
           <TableCell>{processorName(item.processorInfo)}</TableCell>
-          <TableCell>{item.actionName || t('ticket.actionName.' + item.actionType)}</TableCell>
+          <TableCell>{displayAction(item)}</TableCell>
           <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDate(item.createdAt)}</TableCell>
-          <TableCell sx={{ maxWidth: 480, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.comment || '—'}</TableCell>
+          <TableCell sx={{ maxWidth: 480, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{/^系统：进入子工单等待批次 [\da-f-]+$/i.test(item.comment || '')
+            ? <><Typography variant="body2">已进入子工单实施节点，等待本批次子工单全部终结。</Typography><Typography variant="caption" color="text.secondary">{item.comment?.replace('系统：进入子工单等待批次 ', '批次：')}</Typography></>
+            : item.comment || '—'}</TableCell>
           {canEdit && <TableCell><Button size="small" onClick={() => openEdit(item)}>强制编辑</Button></TableCell>}
         </TableRow>)}
           {!items.length && <TableRow><TableCell colSpan={canEdit ? 6 : 5} align="center" sx={{ color: 'text.secondary' }}>

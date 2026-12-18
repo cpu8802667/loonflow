@@ -6,6 +6,7 @@ const mockMessage = jest.fn();
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('../../../hooks/useSnackbar', () => ({ __esModule: true, default: () => ({ showMessage: mockMessage }) }));
 jest.mock('../../SidebarState', () => ({ useFocusedSidebar: () => {} }));
+jest.mock('./ChildTickets', () => () => null);
 jest.mock('./FormFields', () => () => null);
 jest.mock('./TicketProgress', () => () => null);
 jest.mock('./TicketFlowHistory', () => () => null);

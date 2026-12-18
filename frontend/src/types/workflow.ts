@@ -228,7 +228,10 @@ export const createEmptyWorkflowFullDefinition = (): IWorkflowFullDefinition => 
       tenantId: ''
     },
     formSchema: {
-      componentInfoList: []
+      componentInfoList: [{
+        id: uuidv4(), type: 'row', componentKey: 'title_row', componentName: '行容器', description: '', layout: { span: 12 }, label: {}, props: {},
+        children: [{ id: uuidv4(), type: 'title', componentKey: 'title', componentName: '标题', description: '', layout: { span: 12 }, label: {}, props: {} }]
+      }]
     },
     processSchema: {
       nodeInfoList: [],

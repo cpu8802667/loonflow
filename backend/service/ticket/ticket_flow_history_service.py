@@ -31,7 +31,15 @@ class TicketFlowHistoryService(BaseService):
             else:
                 finally_ticket_data[key] = value
 
-        record = FlowHistory(tenant_id=tenant_id, creator_id=operator_id, ticket_id=ticket_id, action_type=action_type,
+        # Parent links may contain UUIDs, including nested values in child data.
+        finally_ticket_data = json.loads(json.dumps(finally_ticket_data, cls=DjangoJSONEncoder))
+        from apps.ticket.models import Node as TicketNode
+        origins = {}
+        if processor_type == 'user' and action_type not in ('add_comment', 'comment', 'create'):
+            current = TicketNode.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, node_id=node_id, is_active=True).first()
+            if current:
+                origins = {key: value for key, value in (current.label or {}).get('leave_origins', {}).items() if str(value) == str(processor)}
+        record = FlowHistory(tenant_id=tenant_id, creator_id=operator_id, ticket_id=ticket_id, action_type=action_type, label={'leave_origins': origins},
                                    action_id=action_id, comment=comment, processor_type=processor_type,
                                    processor=processor, node_id=node_id, ticket_data=finally_ticket_data)
         record.save()
@@ -77,10 +85,17 @@ class TicketFlowHistoryService(BaseService):
                                     processor_phone=''
                                     )
 
+            if ticket_flow_history.processor_type == 'system':
+                processor_info['processor_name'] = '系统'
             if ticket_flow_history.processor_type == "user":
                 user_info = account_user_service_ins.get_user_by_user_id(tenant_id, ticket_flow_history.processor)
                 processor_info.update(processor_alias=user_info.alias, processor_name=user_info.name, processor_email=user_info.email,
                                         participant_phone=user_info.phone)
+                from apps.account.models import User
+                origins = (ticket_flow_history.label or {}).get('leave_origins', {})
+                names = list(User.objects.filter(tenant_id=tenant_id, id__in=list(origins)).values_list('name', flat=True))
+                if names:
+                    processor_info['processor_name'] = user_info.name + '（代' + '、'.join(names) + '处理）'
             overrides = ticket_flow_history.display_overrides or {}
             if overrides.get('processor_id'):
                 person = account_user_service_ins.get_user_by_user_id(tenant_id, overrides['processor_id'])

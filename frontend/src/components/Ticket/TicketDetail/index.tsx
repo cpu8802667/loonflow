@@ -25,6 +25,7 @@ import FormFields from './FormFields';
 import ForceEditForm from './ForceEditForm';
 import getButtonProps from './getButtonProps';
 import TicketProgress from './TicketProgress';
+import ChildTickets from './ChildTickets';
 import { useFocusedSidebar } from '../../SidebarState';
 import TicketHistory from './TicketFlowHistory';
 import WorkflowDiagram from "./WorkflowDiagram";
@@ -367,6 +368,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
           })}
         </Box>
       </Paper>
+      {ticketId && <ChildTickets ticketId={ticketId} refreshToken={refreshToken} />}
       {!!ticketId && (!!adminFormActions?.length || canForceEdit) && (
         <Paper sx={{ mt: 2, p: 2, border: '1px solid', borderColor: 'divider' }}>
           <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>工单干预</Typography>

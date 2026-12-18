@@ -22,7 +22,10 @@ from apps.ticket.views import (
     TicketFileDownloadView,
 )
 
+from apps.ticket.child_views import TicketChildTasksView
+
 urlpatterns = [
+    path('/<uuid:ticket_id>/child_tasks', TicketChildTasksView.as_view()),
     path('', TicketListView.as_view()),
     path('/batch_close', TicketBatchCloseView.as_view()),
     path('/inline_table/resolve', InlineTableResolveView.as_view()),

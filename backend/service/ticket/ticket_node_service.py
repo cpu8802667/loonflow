@@ -63,6 +63,8 @@ class TicketNodeService(BaseService):
         """
         # 1. 其他node的is_active 设置false, 2. for update node record 3. keep if keep_previous is True
 
+        from service.account.leave_takeover import apply_nodes
+        apply_nodes(tenant_id, node_info_list)
         node_id_list = [node_info.get("node_id") for node_info in node_info_list]
         node_info_dict = dict()
         for node_info in node_info_list:
@@ -105,6 +107,7 @@ class TicketNodeService(BaseService):
             need_add_bulk_list.append(TicketNode(
                 tenant_id=tenant_id,
                 ticket_id=new_node_info.get("ticket_id"),
+                label=new_node_info.get('label', {}),
                 node_id=new_node_info.get("node_id"),
                 in_consult = new_node_info.get("in_consult", False),
                 consult_from_id = new_node_info.get("operator_id"),
@@ -123,6 +126,7 @@ class TicketNodeService(BaseService):
         ## update records
         for need_update_node in need_update_node_list:
             TicketNode.objects.filter(id=need_update_node.get("id")).update(
+                label=need_update_node.get('label', {}),
                 in_consult = need_update_node.get("in_consult", False),
                 consult_from_id = need_update_node.get("consult_from_id"),
                 consult_target_id = need_update_node.get("consult_target_id"),

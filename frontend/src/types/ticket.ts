@@ -150,6 +150,7 @@ export interface ITicketCurrentNodeInfoItem {
 }
 export interface ITicketCurrentNodeInfosRes extends IApiResponse<{ currentNodeInfoList: ITicketCurrentNodeInfoItem[] }> { }
 export interface ITicketProgressPerson {
+  delegatedFor?: string[];
   id: string;
   name: string;
   alias: string;
@@ -158,6 +159,7 @@ export interface ITicketProgressPerson {
 }
 
 export interface ITicketProgressStep {
+  assigneeType?: string;
   nodeType?: string;
   id: string;
   name: string;

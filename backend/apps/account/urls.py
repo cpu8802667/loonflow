@@ -1,6 +1,7 @@
 from apps.account.self_service_views import PublicAccountView, RegistrationPolicyView
 from apps.account.self_service_views import SMTPSettingsView
 from apps.account.views import MyMenuPermissionsView
+from apps.account.leave_views import LeaveTakeoverView
 from django.urls import path
 from apps.account.views import UserView, UserDetailView, RoleView, DeptView, UserRoleView, RoleUserView, \
     UserResetPasswordView, RoleDetailView, \
@@ -10,6 +11,8 @@ from apps.account.views import UserView, UserDetailView, RoleView, DeptView, Use
     PersonalAccessTokenListView, PersonalAccessTokenDetailView
  
 urlpatterns = [
+    path('/leave_takeover', LeaveTakeoverView.as_view()),
+    path('/users/<str:user_id>/leave_takeover', LeaveTakeoverView.as_view()),
     path('/my_menu_permissions', MyMenuPermissionsView.as_view()),
     path('/smtp_settings', SMTPSettingsView.as_view()),
     path('/public/options', PublicAccountView.as_view()),

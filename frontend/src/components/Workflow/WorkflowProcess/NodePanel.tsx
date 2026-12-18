@@ -1,6 +1,7 @@
 import type React from 'react';
 import {
     Stop as EndIcon,
+    AccountTree as ChildTicketIcon,
     CallSplit as ExclusiveIcon,
     Circle as NormalIcon,
     AccountTree as ParallelIcon,
@@ -93,6 +94,7 @@ const getNodeConfigs = (t: any) => ({
     ],
 
     advancedNodes: [
+        { type: 'normal', icon: ChildTicketIcon, label: '子工单', color: '#00897b', properties: { type: 'normal', name: '子工单实施', assigneeType: 'childticket', assignmentStrategy: 'direct', childTasks: [], canConnect: true, canDisconnect: true } },
         // {
         //     type: 'timer',
         //     icon: TimerIcon,

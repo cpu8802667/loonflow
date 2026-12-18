@@ -3,6 +3,7 @@ import { Handle, Position, NodeProps } from '@xyflow/react';
 import { Box, Typography, Paper, TextField } from '@mui/material';
 import {
     PlayArrow as StartIcon,
+    AccountTree as ChildTicketIcon,
     Circle as NormalIcon,
     Stop as EndIcon,
     AccountTree as ParallelIcon,
@@ -42,6 +43,7 @@ const CustomNode = ({ data, selected, isConnectable }: NodeProps) => {
             case 'hook':
                 return <WebhookIcon sx={{ fontSize, color: '#2196f3' }} />;
             default:
+                if ((data as any)?.properties?.assigneeType === 'childticket') return <ChildTicketIcon sx={{ fontSize: isIconOnlyNode ? 20 : 16, color: '#00897b' }} />;
                 return <NormalIcon sx={{ fontSize, color: '#2196f3' }} />;
         }
     };
@@ -77,7 +79,7 @@ const CustomNode = ({ data, selected, isConnectable }: NodeProps) => {
 
 
     const isDiamond = nodeType === 'exclusive' || nodeType === 'parallel';
-    const isIconOnly = nodeType === 'timer' || nodeType === 'hook';
+    const isIconOnly = nodeType === 'timer' || nodeType === 'hook' || (data as any)?.properties?.assigneeType === 'childticket';
     // start/end 变量未使用，移除
 
     // Enlarge ports only while hovering; preserve the original idle appearance.

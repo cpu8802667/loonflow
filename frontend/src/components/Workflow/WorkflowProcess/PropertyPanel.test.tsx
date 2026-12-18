@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import PropertyPanel from './PropertyPanel';
 
+jest.mock('../../../services/api', () => ({ __esModule: true, default: {} }));
 jest.mock('react-i18next', () => { const t = (key: string) => key; return { useTranslation: () => ({ t }) }; });
 jest.mock('../../../services/user', () => ({ getSimpleUsers: jest.fn() }));
 jest.mock('../../../services/role', () => ({ getSimpleRoles: jest.fn() }));

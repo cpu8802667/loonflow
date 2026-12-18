@@ -3,7 +3,7 @@ import type { Edge, Node } from '@xyflow/react';
 
 const snap = (value: number) => Math.round(value / 15) * 15;
 function size(node: Node) {
-    const small = ['timer', 'hook', 'parallel', 'exclusive'].includes(node.type || '');
+    const small = ['timer', 'hook', 'parallel', 'exclusive'].includes(node.type || '') || (node.data?.properties as any)?.assigneeType === 'childticket';
     return { width: node.measured?.width || node.width || (small ? 40 : 104),
         height: node.measured?.height || node.height || (small ? 40 : 34) };
 }

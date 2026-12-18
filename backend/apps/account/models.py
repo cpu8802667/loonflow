@@ -1,4 +1,5 @@
 import os
+import uuid
 from django.contrib.auth.base_user import BaseUserManager, AbstractBaseUser
 from django.db import models
 from apps.loon_base_model import BaseModel, BaseCommonModel
@@ -255,3 +256,23 @@ class EmailVerification(BaseCommonModel):
 
     class Meta:
         indexes = [models.Index(fields=['tenant_id', 'email', 'purpose', 'created_at'], name='account_verification_lookup')]
+
+
+class LeaveTakeover(BaseCommonModel):
+    user = models.ForeignKey(User, on_delete=models.DO_NOTHING, db_constraint=False, related_name='leave_takeovers')
+    delegate = models.ForeignKey(User, on_delete=models.DO_NOTHING, db_constraint=False, related_name='takeover_requests')
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    enabled = models.BooleanField(default=True)
+    note = models.CharField(max_length=500, default='')
+    revision = models.UUIDField(default=uuid.uuid4)
+    transfer_existing = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['tenant_id', 'user'], name='unique_leave_takeover_user')]
+
+
+class LeaveTakeoverAudit(BaseCommonModel):
+    user = models.ForeignKey(User, on_delete=models.DO_NOTHING, db_constraint=False)
+    operation = models.CharField(max_length=30)
+    details = models.JSONField(default=dict)

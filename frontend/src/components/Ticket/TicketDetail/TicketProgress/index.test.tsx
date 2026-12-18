@@ -4,6 +4,7 @@ import TicketProgress from './index';
 import { getTicketProgress } from '../../../../services/ticket';
 
 jest.mock('../../../../services/ticket', () => ({ getTicketProgress: jest.fn() }));
+jest.mock('./ChildNodeProgress', () => () => null);
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const load = getTicketProgress as jest.Mock;
 const person = { id: 'user', name: 'Alice', alias: '', phone: '123456', email: 'alice@example.com' };

@@ -39,6 +39,7 @@ Welcome to aioflow's documentation!
    :caption: User Guide
 
    user_guide/ticket/index
+   user_guide/leave_takeover
    user_guide/workflow/index   
    user_guide/organization/index
    user_guide/setting/index

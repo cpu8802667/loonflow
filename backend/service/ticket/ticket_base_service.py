@@ -125,8 +125,9 @@ class TicketBaseService(BaseService):
         ticket_id = data.get('ticket_id')
         if ticket_id:
             ticket = TicketRecord.objects.select_for_update().get(tenant_id=tenant_id, id=ticket_id)
-            if str(ticket.creator_id) != str(operator_id) or ticket.act_state != 'in_draft':
-                raise CustomCommonException('only the creator can save an unsubmitted draft')
+            from service.ticket.child_tickets import can_edit_draft
+            if not can_edit_draft(ticket, operator_id) or ticket.act_state != 'in_draft':
+                raise CustomCommonException('只有草稿申请人或指定接收人可以保存尚未提交的草稿')
             workflow_id, version_id = ticket.workflow_id, ticket.workflow_version_id
         else:
             workflow_id = data.get('workflow_id')
@@ -336,7 +337,7 @@ class TicketBaseService(BaseService):
 
     @classmethod
     @transaction.atomic
-    def new_ticket(cls, tenant_id: str, app_name: str, operator_id: str,  request_data_dict: dict)->int:
+    def new_ticket(cls, tenant_id: str, app_name: str, operator_id: str,  request_data_dict: dict, _child_task=None)->int:
         """
         new ticket
         :param tenant_id:
@@ -345,6 +346,27 @@ class TicketBaseService(BaseService):
         :param request_data_dict:
         :return:
         """
+        from service.ticket.child_tickets import prepare_parent_link
+        parent_task = prepare_parent_link(tenant_id, operator_id, request_data_dict, _child_task)
+        if parent_task:
+            operator_id = str(parent_task.batch.parent.creator_id)
+        if parent_task and parent_task.child_id:
+            return str(parent_task.child_id)
+        if parent_task and parent_task.payload.get('creation_mode') == 'draft':
+            from service.ticket.child_tickets import create_draft, schedule
+            from service.workflow.workflow_lifecycle import require_enabled
+            from apps.workflow.models import Version as ChildVersion
+            version = ChildVersion.objects.get(tenant_id=tenant_id, id=parent_task.payload['version_id'])
+            require_enabled(tenant_id, version.workflow_id)
+            workflow_permission_service_ins.app_workflow_permission_check(tenant_id, version.workflow_id, version.id, app_name)
+            child_id = create_draft(parent_task.batch, parent_task, version, request_data_dict.get('fields', {}))
+            parent_task.child_id = child_id
+            parent_task.child_id_snapshot = child_id
+            parent_task.state = 'draft'
+            parent_task.save()
+            schedule(tenant_id, child_id)
+            return child_id
+
         workflow_id = request_data_dict.get('workflow_id')
         from service.workflow.workflow_lifecycle import require_enabled
         require_enabled(tenant_id, workflow_id)
@@ -503,7 +525,16 @@ class TicketBaseService(BaseService):
         from tasks import flow_action_hook_task
         transaction.on_commit(lambda: flow_action_hook_task.apply_async(args=[tenant_id, ticket_id, "create"], queue='loonflow'))
         
-        # todo:parent_ticket handle
+        if parent_task:
+            from apps.ticket.models import FlowHistory
+            FlowHistory.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, action_type='create').update(creator_id=None, processor_type='system', processor='system', comment='系统：由父工单子任务自动创建，批次 %s' % parent_task.batch_id)
+            parent_task.child_id = ticket_id
+            parent_task.child_id_snapshot = ticket_id
+            parent_task.state = 'waiting'
+            parent_task.error = ''
+            parent_task.save()
+        from service.ticket.child_tickets import schedule
+        schedule(tenant_id, ticket_id)
         return str(ticket_id)
 
 
@@ -811,6 +842,9 @@ class TicketBaseService(BaseService):
                 target_assignee_list += account_role_service_ins.get_role_user_id_list(tenant_id, target_assignee_source)
             target_assignee = ",".join(target_assignee_list)
             
+        elif target_assignee_type == "childticket":
+            target_assignee_list = []
+            target_assignee = ""
         elif target_assignee_type == "hook":
             target_assignee_list = ["*"]  # hook participant may contain sensitive information
         elif target_assignee_type == "external":
@@ -949,7 +983,8 @@ class TicketBaseService(BaseService):
 
         user_obj = account_user_service_ins.get_user_by_user_id(tenant_id, user_id)
         if ticket_obj.act_state == 'in_draft':
-            return str(ticket_obj.creator_id) == str(user_id)
+            from service.ticket.child_tickets import can_edit_draft
+            return str(ticket_obj.creator_id) == str(user_id) or can_edit_draft(ticket_obj, user_id)
         if user_obj.type == 'admin':
             return True
         workflow_ticket_view_permission = workflow_permission_service_ins.user_workflow_permission_check(tenant_id, ticket_obj.workflow_id, ticket_obj.workflow_version_id, user_id, 'view')
@@ -1111,7 +1146,8 @@ class TicketBaseService(BaseService):
             ))
 
         
-        if ticket_obj.act_state == 'in_draft' and str(ticket_obj.creator_id) == str(user_id):
+        from service.ticket.child_tickets import can_edit_draft
+        if ticket_obj.act_state == 'in_draft' and can_edit_draft(ticket_obj, user_id):
             action_result_list.insert(0, dict(id='save_draft', name='保存', type='save_draft', props={}))
         return action_result_list, str(action_base_node_id)
 
@@ -1203,6 +1239,8 @@ class TicketBaseService(BaseService):
             cls.handle_ticket_assignee_action(tenant_id, ticket_id, operator_id, request_data_dict)
         elif action_type in ("force_forward", "force_close", "force_alter_node"):
             cls.handle_ticket_admin_action(tenant_id, ticket_id, operator_id, request_data_dict)
+        from service.ticket.child_tickets import schedule
+        schedule(tenant_id, ticket_id)
         return True
 
         
@@ -1380,7 +1418,14 @@ class TicketBaseService(BaseService):
         :return:
         """
         # 1.get ticket assignee from ticket_user table, 2.change assignee, 3. send email
+        from service.account.leave_takeover import replace_ids
+        targets, _, origins = replace_ids(tenant_id, [target_assignee_id])
+        target_assignee_id = targets[0]
         ticket_node_service_ins.replace_node_assignee(tenant_id, ticket_id, operator_id, node_id, source_assignee_id, target_assignee_id)
+        assignment = TicketNode.objects.get(tenant_id=tenant_id, ticket_id=ticket_id, node_id=node_id)
+        previous_origins = {key: value for key, value in (assignment.label or {}).get('leave_origins', {}).items() if value != str(source_assignee_id)}
+        assignment.label = {**(assignment.label or {}), 'leave_origins': {**previous_origins, **origins}}
+        assignment.save(update_fields=['label'])
         ticket_user_service_ins.replace_user_assignee(tenant_id, ticket_id, operator_id, node_id, source_assignee_id, target_assignee_id)
         # add flow history
         ticket_data = ticket_field_service_ins.get_ticket_all_field_value(tenant_id, ticket_id)
@@ -1417,16 +1462,21 @@ class TicketBaseService(BaseService):
             raise CustomCommonException('请选择本工单工作流版本中除结束以外的有效节点')
         if not TicketNode.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, node_id=node_id, is_active=True).exists():
             raise CustomCommonException('请选择有效的当前处理节点')
+        from service.account.leave_takeover import replace_ids
+        targets, _, origins = replace_ids(tenant_id, [target_assignee_id])
+        target_assignee_id = targets[0]
         old_node = TicketNode.objects.get(tenant_id=tenant_id, ticket_id=ticket_id, node_id=node_id)
         previous_assignee_ids = (old_node.assignee or '').split(',')
         if str(target_node_id) == str(node_id) and old_node.assignee_type == 'users':
             ticket_node_service_ins.replace_node_assignee(tenant_id, ticket_id, operator_id, node_id, '', target_assignee_id)
             ticket_user_service_ins.replace_user_assignee(tenant_id, ticket_id, operator_id, node_id, '', target_assignee_id)
+            TicketNode.objects.filter(id=old_node.id).update(label={**(old_node.label or {}), 'leave_origins': origins})
         else:
             # Move only the selected branch; retain other active branches and rebuild their todo relations.
             TicketNode.objects.filter(tenant_id=tenant_id, id=old_node.id).update(is_active=False)
             TicketNode.objects.update_or_create(tenant_id=tenant_id, ticket_id=ticket_id, node_id=target_node.id,
                 defaults={'is_active': True, 'assignee_type': 'users', 'assignee': str(target_assignee_id),
+                    'label': {'leave_origins': origins},
                     'all_assignee_result': {str(target_assignee_id): ''}, 'in_consult': False,
                     'consult_from_id': None, 'consult_target_id': None, 'hook_status': None,
                     'in_parallel': False, 'parallel_node_id': None, 'in_accept_wait': False})
@@ -1485,6 +1535,8 @@ class TicketBaseService(BaseService):
         from tasks import flow_action_hook_task
         transaction.on_commit(lambda: flow_action_hook_task.apply_async(args=[str(tenant_id), str(ticket_id), "force_close"], queue='loonflow'), robust=True)
         
+        from service.ticket.child_tickets import schedule
+        schedule(tenant_id, ticket_id)
         return True
     
     @classmethod
@@ -1676,7 +1728,7 @@ class TicketBaseService(BaseService):
         :return:
         """
         # todo: update ticket_node, update ticket_user, update ticket_flow_history, send notification
-        ticket_record = ticket_base_service_ins.get_ticket_by_id(tenant_id, ticket_id)
+        ticket_record = TicketRecord.objects.select_for_update().get(tenant_id=tenant_id, id=ticket_id)
         if ticket_record.act_state == 'in_draft':
             from service.workflow.workflow_lifecycle import require_enabled
             require_enabled(tenant_id, ticket_record.workflow_id)
@@ -1694,6 +1746,8 @@ class TicketBaseService(BaseService):
         if str(edge_record.source_node_id) != node_id:
             raise CustomCommonException("current node has no permission to run this transition")
         
+        if not TicketNode.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, node_id=node_id, is_active=True).exists():
+            raise CustomCommonException('工单已由其他人提交或当前节点已变化，请刷新页面')
         current_node_record = workflow_node_service_ins.get_node_by_id(tenant_id, node_id)
 
         

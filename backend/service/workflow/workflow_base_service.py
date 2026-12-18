@@ -36,6 +36,8 @@ class WorkflowBaseService(BaseService):
         """
         from service.workflow.branch_conditions import validate_definition
         validate_definition(request_data)
+        from service.ticket.child_tickets import validate_config
+        validate_config(tenant_id, request_data)
         basic_info = request_data.get("basic_info")
         workflow_record_info = WorkflowRecord(tenant_id=tenant_id)
         workflow_record_info.save()
@@ -125,8 +127,11 @@ class WorkflowBaseService(BaseService):
         :param request_data:
         :return:
         """
+        WorkflowRecord.objects.select_for_update().get(tenant_id=tenant_id, id=workflow_id)
         from service.workflow.branch_conditions import validate_definition
         validate_definition(request_data)
+        from service.ticket.child_tickets import validate_config
+        validate_config(tenant_id, request_data)
         current_version = request_data.get("basic_info", {}).get("version")
         current_version_queryset = WorkflowVersion.objects.filter(workflow_id=workflow_id, tenant_id=tenant_id, name=current_version).all()
         label = request_data.get("advanced_schema", {}).get("customization_info", {}).get("label", {})

@@ -2,11 +2,12 @@ import { IApplicationResEntity } from '@/types/application';
 import { Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
 import { Button, Card, CardHeader, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
 import Grid from '@mui/material/Grid2';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSnackbar from '../../../hooks/useSnackbar';
 import { delApplicationDetail, getApplicationList } from '../../../services/application';
 import ApplicationDialog from './ApplicationDialog';
+import ApplicationIntegrationGuide from './ApplicationIntegrationGuide';
 import ApplicationWorkflowPermissionDialog from './ApplicationWorkflowPermissionDialog';
 
 
@@ -14,7 +15,7 @@ import ApplicationWorkflowPermissionDialog from './ApplicationWorkflowPermission
 export function ApplicationList() {
   const { t } = useTranslation();
   const [applicationDatas, setApplicationDatas] = useState<IApplicationResEntity[]>([]);
-  const [applicationListLoading, setApplicationListLoading] = useState<Boolean>(false);
+  const [applicationListLoading, setApplicationListLoading] = useState<boolean>(false);
   const [searchKey, setSearchKey] = useState('');
   const [page, setPage] = useState(0);
   const [perPage, setPerPage] = useState(10);
@@ -27,39 +28,49 @@ export function ApplicationList() {
   const [workflowPermissionAppId, setWorkflowPermissionAppId] = useState('');
   const [workflowPermissionAppName, setWorkflowPermissionAppName] = useState('');
   const { showMessage } = useSnackbar();
+  const sequence = useRef(0);
+  const deleteGuard = useRef(false);
+  const [deleting, setDeleting] = useState(false);
+  const [revision, setRevision] = useState(0);
 
   const fetchApplicationList = useCallback(async () => {
+    const request = ++sequence.current;
     try {
       setApplicationListLoading(true);
       const res = await getApplicationList(searchKey, page, perPage, 'all');
+      if (request !== sequence.current) return;
       if (res.code === 0) {
         setApplicationDatas(res.data.applicationList);
         setTotal(res.data.total);
+        const lastPage = Math.max(0, Math.ceil(res.data.total / perPage) - 1);
+        if (page > lastPage) setPage(lastPage);
       } else {
         showMessage(res.msg, 'error');
       }
     } catch (error: any) {
-      showMessage(error.message, 'error');
+      if (request === sequence.current) showMessage(error.message || '加载应用列表失败', 'error');
       console.log(error);
     } finally {
-      setApplicationListLoading(false);
+      if (request === sequence.current) setApplicationListLoading(false);
     }
   }, [searchKey, page, perPage, showMessage]);
 
   useEffect(() => {
-    fetchApplicationList();
-  }, [searchKey, page, perPage, fetchApplicationList]);
+    const requests = sequence;
+    void fetchApplicationList();
+    return () => { requests.current++; };
+  }, [fetchApplicationList, revision]);
 
   const handleConfirmDelete = async (applicationId: string) => {
-    const result = await delApplicationDetail(applicationId);
-    if (result.code === 0) {
-      fetchApplicationList();
-      showMessage('deleted', 'success');
-      setOpenDeleteConfirm(false);
-    } else {
-      showMessage(result.msg, 'error');
-    }
-  }
+    if (deleteGuard.current) return;
+    deleteGuard.current = true; setDeleting(true);
+    try {
+      const result = await delApplicationDetail(applicationId);
+      if (result.code !== 0) throw Error(result.msg);
+      setRevision(value => value + 1); showMessage('应用删除成功', 'success'); setOpenDeleteConfirm(false);
+    } catch (error: any) { showMessage(error.response?.data?.msg || error.message || '删除失败，请重试', 'error'); }
+    finally { deleteGuard.current = false; setDeleting(false); }
+  };
 
   const handleConfirmClose = () => {
     setOpenDeleteConfirm(false);
@@ -74,14 +85,15 @@ export function ApplicationList() {
   }
   const handleChangeKeyword = (event: React.ChangeEvent<HTMLInputElement>) => {
     setSearchKey(event.target.value);
+    setPage(0);
   }
   const handleChangeRowsPerPage = (event: React.ChangeEvent<HTMLInputElement>) => {
     setPerPage(parseInt(event.target.value, 10));
     setPage(0);
-    fetchApplicationList()
   };
 
   const handleOpenNewApp = () => {
+    setOpenedAppId('');
     setOpenApp(true);
   }
   const handleOpenApp = (applicationId: string) => {
@@ -103,9 +115,10 @@ export function ApplicationList() {
   return (
     <Card>
       <CardHeader title={t('setting.application.applicationList')} />
+      <ApplicationIntegrationGuide />
       <Grid container spacing={4} justifyContent="left" alignItems="center" sx={{ 'marginLeft': '10px' }}>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <TextField fullWidth label={t('common.searchWithKeyword')} onChange={handleChangeKeyword} />
+          <TextField fullWidth value={searchKey} label={t('common.searchWithKeyword')} onChange={handleChangeKeyword} />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <Button variant="outlined" size={'large'} sx={{ width: '150px' }} onClick={handleOpenNewApp}>{t('common.new')}</Button>
@@ -149,23 +162,23 @@ export function ApplicationList() {
         onPageChange={handleChangePage}
         onRowsPerPageChange={handleChangeRowsPerPage}
       />
-      <ApplicationDialog open={openApp} applicationId={openedAppId} onClose={() => closeDialog()} />
+      <ApplicationDialog onSaved={() => { if (!openedAppId) { setPage(0); setSearchKey(''); } setRevision(value => value + 1); }} open={openApp} applicationId={openedAppId} onClose={() => closeDialog()} />
       <ApplicationWorkflowPermissionDialog
         open={openWorkflowPermission}
         applicationId={workflowPermissionAppId}
         applicationName={workflowPermissionAppName}
         onClose={() => closeWorkflowPermissionDialog()}
       />
-      <Dialog open={openDeleteConfirm} onClose={handleConfirmClose}>
+      <Dialog open={openDeleteConfirm} onClose={deleting ? undefined : handleConfirmClose}>
         <DialogTitle>{t('common.confirm')}</DialogTitle>
         <DialogContent>
           <p>{t('common.wantDeleteRecord')}</p>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleConfirmClose} color="primary">
+          <Button disabled={deleting} onClick={handleConfirmClose} color="primary">
             {t('common.cancel')}
           </Button>
-          <Button onClick={() => handleConfirmDelete(delAppId)} color="error">
+          <Button disabled={deleting} onClick={() => handleConfirmDelete(delAppId)} color="error">
             {t('common.confirm')}
           </Button>
         </DialogActions>

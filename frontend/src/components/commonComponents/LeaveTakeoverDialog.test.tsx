@@ -1,0 +1,23 @@
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import LeaveTakeoverDialog from './LeaveTakeoverDialog';
+import apiClient from '../../services/api';
+jest.mock('../../services/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
+jest.mock('./RemoteUserPicker', () => ({ __esModule: true, default: ({ onChange }: any) => <button onClick={() => onChange(['delegate'])}>选择接管人</button> }));
+test('requires a delegate and only transfers existing work when explicitly selected', async () => {
+  (apiClient.get as jest.Mock).mockResolvedValue({ data: { code: 0, data: { setting: null, pendingCount: 12 } } });
+  (apiClient.post as jest.Mock).mockResolvedValue({ data: { code: 0, data: { setting: { status: 'active' } } } });
+  (apiClient.delete as jest.Mock).mockResolvedValue({ data: { code: 0 } });
+  render(<LeaveTakeoverDialog open onClose={() => {}} />);
+  await screen.findByText('未设置');
+  fireEvent.click(screen.getByText('保存设置'));
+  expect(screen.getByText(/请选择接管人及有效时间段/)).toBeInTheDocument();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('选择接管人'));
+  fireEvent.click(screen.getByLabelText('同时移交现有待办'));
+  expect(screen.getByText(/12 张待办工单/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('保存设置'));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/api/v1.0/accounts/leave_takeover', expect.objectContaining({ delegateId: 'delegate', transferExisting: true })));
+  fireEvent.click(await screen.findByText('取消接管'));
+  await waitFor(() => expect(apiClient.delete).toHaveBeenCalledWith('/api/v1.0/accounts/leave_takeover'));
+});

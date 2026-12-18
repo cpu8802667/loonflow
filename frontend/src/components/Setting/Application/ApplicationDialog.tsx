@@ -1,19 +1,20 @@
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControl, FormControlLabel, FormLabel, InputAdornment, Radio, RadioGroup, TextField, Tooltip } from '@mui/material';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSelector } from 'react-redux';
 import useSnackbar from '../../../hooks/useSnackbar';
-import { addApplication, getApplicationDetail } from '../../../services/application';
+import { addApplication, updateApplication, getApplicationDetail } from '../../../services/application';
 
 
 interface ApplicationDetailProps {
   open: boolean
   onClose: () => void
+  onSaved?: () => void
   applicationId?: string
 }
 
-const ApplicationDialog = ({ open, onClose, applicationId }: ApplicationDetailProps) => {
+const ApplicationDialog = ({ open, onClose, onSaved, applicationId }: ApplicationDetailProps) => {
   const { t } = useTranslation();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -24,55 +25,55 @@ const ApplicationDialog = ({ open, onClose, applicationId }: ApplicationDetailPr
   const { showMessage } = useSnackbar();
 
 
-  const getAppDetail = useCallback(async () => {
-    if (applicationId) {
-      try {
-        const result = await getApplicationDetail(applicationId);
-        if (result.code === -1) {
-          showMessage(`fail to get application detail: ${result.message}`, 'error');
-        } else {
-          setName(result.data.applicationInfo.name);
-          setDescription(result.data.applicationInfo.description);
-          setToken(result.data.applicationInfo.token);
-          setType(result.data.applicationInfo.type);
-        }
-      } catch (error: any) {
-        showMessage(`fail to get application detail: ${error.message}`, 'error');
-      }
-    }
-  }, [applicationId, showMessage])
-
+  const submitting = useRef(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState(false);
   useEffect(() => {
-    getAppDetail();
-  }, [applicationId, getAppDetail]);
+    if (!open) return;
+    let cancelled = false;
+    setName(''); setDescription(''); setToken(''); setType('workflow_admin'); setDetailError(false);
+    setDetailLoading(!!applicationId);
+    if (applicationId) getApplicationDetail(applicationId).then(result => {
+      if (cancelled) return;
+      if (result.code !== 0) throw Error(result.msg || '加载应用详情失败');
+      const info = result.data.applicationInfo;
+      setName(info.name); setDescription(info.description || ''); setToken(info.token); setType(info.type);
+    }).catch(error => { if (!cancelled) { setDetailError(true); showMessage(error.message || '加载应用详情失败', 'error'); } })
+      .finally(() => { if (!cancelled) setDetailLoading(false); });
+    return () => { cancelled = true; };
+  }, [open, applicationId, showMessage]);
 
   const handelSubmit = async () => {
-    console.log('submit');
+    if (submitting.current || detailLoading || detailError) return;
+    if (!name.trim()) { showMessage('请输入应用名称', 'error'); return; }
+    submitting.current = true;
     try {
       setLoading(true);
-      const result = await addApplication(name, description, type);
-      if (result.code === -1) {
+      const result = applicationId ? await updateApplication(applicationId, name.trim(), description, type) : await addApplication(name.trim(), description, type);
+      if (result.code !== 0) {
         showMessage(result.msg, 'error');
       } else {
-        showMessage(t('common.addRecordSuccess'), 'success');
+        showMessage(applicationId ? '应用修改成功' : '应用创建成功', 'success');
         setName('');
         setDescription('');
         setToken('');
+        onSaved?.();
         onClose();
       }
     } catch (error: any) {
-      showMessage('Internel Server Error', 'error');
+      showMessage(error.response?.data?.msg || error.message || '保存失败，请重试', 'error');
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   }
 
   return (
-    <Dialog open={open} onClose={onClose}>
+    <Dialog open={open} onClose={loading ? undefined : onClose}>
       <DialogTitle>{applicationId ? t('common.edit') : t('common.new')}</DialogTitle>
       <DialogContent>
         <TextField
-          label="Name"
+          label="名称"
           value={name}
           required
           fullWidth
@@ -135,10 +136,10 @@ const ApplicationDialog = ({ open, onClose, applicationId }: ApplicationDetailPr
         </FormControl>
       </DialogContent>
       <DialogActions>
-        <Button autoFocus onClick={onClose}>
+        <Button autoFocus onClick={onClose} disabled={loading}>
           {t('common.cancel')}
         </Button>
-        <Button onClick={() => handelSubmit()} disabled={loading}>{t('common.save')}</Button>
+        <Button onClick={() => handelSubmit()} disabled={loading || detailLoading || detailError || !name.trim()}>{t('common.save')}</Button>
       </DialogActions>
     </Dialog>
   )

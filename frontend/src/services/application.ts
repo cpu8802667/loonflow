@@ -15,7 +15,7 @@ export const addApplication = async (name: string, description: string, type: st
   return response.data
 };
 export const updateApplication = async (id: string, name: string, description: string, type: string) => {
-  const response = await apiClient.patch('/api/v1.0/accounts/applications', { name, description, type });
+  const response = await apiClient.patch(`/api/v1.0/accounts/applications/${id}`, { name, description, type });
   return response.data
 };
 
