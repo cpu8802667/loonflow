@@ -20,6 +20,38 @@ app.config_from_object('django.conf:settings', namespace='CELERY')
 # Load task modules from all registered Django app configs.
 app.autodiscover_tasks()
 
+app.conf.beat_schedule = {**(app.conf.beat_schedule or {}), 'ticket-timing-dispatch': {
+    'task': 'tasks.ticket_timing_dispatch', 'schedule': 60.0, 'options': {'queue': 'loonflow_statistics'}},
+    'ticket-sla-dispatch': {'task': 'tasks.ticket_sla_dispatch', 'schedule': 60.0, 'options': {'queue': 'loonflow_sla'}}}
+
+
+@app.task
+def ticket_sla_dispatch():
+    from apps.ticket.timing_models import TimingJob
+    for tenant in TimingJob.objects.values_list('tenant_id', flat=True).iterator():
+        ticket_sla_refresh.apply_async(args=[str(tenant)], queue='loonflow_sla')
+
+
+@app.task(soft_time_limit=120, time_limit=150)
+def ticket_sla_refresh(tenant):
+    from service.ticket.sla import refresh_tenant
+    return refresh_tenant(tenant)
+
+
+@app.task
+def ticket_timing_dispatch():
+    from apps.ticket.timing_models import TimingJob
+    from service.ticket.timing_summary import enqueue, expire_stale_jobs
+    expire_stale_jobs()
+    for tenant in TimingJob.objects.filter(enabled=True).values_list('tenant_id', flat=True).iterator():
+        enqueue(tenant)
+
+
+@app.task(acks_late=True, reject_on_worker_lost=True, soft_time_limit=1800, time_limit=1860)
+def ticket_timing_summary(tenant, token):
+    from service.ticket.timing_summary import run_summary
+    return run_summary(tenant, token)
+
 
 @app.task
 def leave_takeover_start(tenant_id, user_id, revision, actor_id):

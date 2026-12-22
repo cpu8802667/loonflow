@@ -1,4 +1,6 @@
-import { TextField } from '@mui/material';
+import { Button, TextField } from '@mui/material';
+import { Link } from 'react-router-dom';
+import TicketCategoryPicker, { TicketCategoryOption } from '../TicketCategoryPicker';
 import { useCallback, useEffect, useState } from 'react';
 
 import Card from '@mui/material/Card';
@@ -9,10 +11,12 @@ import Tabs from '@mui/material/Tabs';
 import Markdown from 'react-markdown';
 
 interface WorkflowBasicProps {
-    onBasicChange: (name: string, description: string) => void;
+    onBasicChange: (name: string, description: string, categoryId?: string, category?: TicketCategoryOption) => void;
     basicInfo?: {
         name: string;
         description: string;
+        snPrefix?: string;
+        ticketCategoryId?: string;
     };
 }
 
@@ -20,11 +24,13 @@ function WorkflowBasic({ onBasicChange, basicInfo }: WorkflowBasicProps) {
     const [activeTab, setActiveTab] = useState('description');
     const [name, setName] = useState(basicInfo?.name || '');
     const [description, setDescription] = useState(basicInfo?.description || '');
+    const [categoryId, setCategoryId] = useState(basicInfo?.ticketCategoryId || '');
 
     useEffect(() => {
         console.log('load basicInfo', basicInfo);
         setName(basicInfo?.name || '');
         setDescription(basicInfo?.description || '');
+        setCategoryId(basicInfo?.ticketCategoryId || '');
     }, [basicInfo]);
 
     const handleTabChange = useCallback((event: React.SyntheticEvent, newValue: string) => {
@@ -34,14 +40,14 @@ function WorkflowBasic({ onBasicChange, basicInfo }: WorkflowBasicProps) {
     const handleNameChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
         const newName = event.target.value;
         setName(newName);
-        onBasicChange(newName, description);
-    }, [description, onBasicChange]);
+        onBasicChange(newName, description, categoryId);
+    }, [description, onBasicChange, categoryId]);
 
     const handleDescriptionChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
         const newDescription = event.target.value;
         setDescription(newDescription);
-        onBasicChange(name, newDescription);
-    }, [name, onBasicChange]);
+        onBasicChange(name, newDescription, categoryId);
+    }, [name, onBasicChange, categoryId]);
 
     return (
         <Grid
@@ -64,6 +70,8 @@ function WorkflowBasic({ onBasicChange, basicInfo }: WorkflowBasicProps) {
                             margin="normal"
                             onChange={handleNameChange}
                         />
+                        <TicketCategoryPicker id={categoryId} legacyPrefix={basicInfo?.snPrefix || 'SR-'} onChange={row => { setCategoryId(row?.id || ''); onBasicChange(name, description, row?.id || '', row || undefined); }} />
+                        <Button component={Link} to="/workflow/categories" target="_blank" rel="noopener noreferrer" size="small" sx={{ my: 1 }}>工单类型管理</Button>
                         <Tabs
                             value={activeTab}
                             onChange={handleTabChange}

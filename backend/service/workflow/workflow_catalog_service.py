@@ -18,8 +18,8 @@ def get_workflow_catalog(tenant_id, operator_id, search_value='', page=1, per_pa
     published = BasicInfo.objects.filter(tenant_id=tenant_id, version__type='default')
     from service.permission.menu_permission import has_permission
     if user.type != 'admin' and not has_permission(tenant_id, operator_id, 'workflow_manage'):
-        allowed = Permission.objects.filter(tenant_id=tenant_id, permission='admin', target_type='user',
-            target=str(operator_id), version__type='default').values('workflow_id')
+        from service.workflow.workflow_permission_service import workflow_permission_service_ins
+        allowed = workflow_permission_service_ins.get_user_permission_workflow_id_list(tenant_id, operator_id)
         published = published.filter(workflow_id__in=allowed)
     drafts = Draft.objects.filter(tenant_id=tenant_id, creator_id=operator_id, archived=False)
     all_published = published

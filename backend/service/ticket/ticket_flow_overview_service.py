@@ -2,7 +2,7 @@ from collections import Counter, defaultdict
 from django.utils import timezone
 from apps.ticket.models import Record, Node as TicketNode, FlowHistory
 from apps.workflow.models import BasicInfo, Node, Edge, Permission
-from apps.account.models import User, UserDept
+from apps.account.models import User, UserDept, UserRole
 from service.ticket.ticket_progress_service import get_ticket_flow_steps, valid_user_ids
 
 
@@ -64,6 +64,9 @@ def get_ticket_flow_overview(tenant_id, ticket_id):
     elapsed = max(0, int(((end or ticket.created_at) if terminal else timezone.now()).timestamp() - ticket.created_at.timestamp()))
     permissions = Permission.objects.filter(**scope, permission='admin')
     ids = valid_user_ids(permissions.filter(target_type='user').values_list('target', flat=True))
+    roles = valid_user_ids(permissions.filter(target_type='role').values_list('target', flat=True))
+    ids.extend(str(v) for v in UserRole.objects.filter(tenant_id=tenant_id, role__tenant_id=tenant_id,
+        role__kind='ticket', role_id__in=roles, user__tenant_id=tenant_id, user__is_active=True).values_list('user_id', flat=True))
     departments = valid_user_ids(permissions.filter(target_type='dept').values_list('target', flat=True))
     ids += [str(value) for value in UserDept.objects.filter(tenant_id=tenant_id, dept_id__in=departments).values_list('user_id', flat=True)]
     admins = [dict(id=str(u.id), name=u.name, alias=u.alias, email=u.email, phone=u.phone)

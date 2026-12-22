@@ -8,3 +8,4 @@
    application
    notification
    authentication
+   component_policy

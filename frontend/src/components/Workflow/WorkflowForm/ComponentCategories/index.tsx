@@ -8,6 +8,7 @@ import {
     AcUnit as DefaultIcon,
     CloudOutlined as ExternalDataIcon,
     InsertDriveFile as FileIcon,
+    ImageOutlined as ImageIcon,
     Groups as GroupsIcon,
     Pin as NumberIcon,
     LockOutlined as SensitiveIcon,
@@ -170,6 +171,12 @@ const getBasicComponentTemplates = (t: any): ComponentTemplate[] => [
         }
     },
     {
+        type: 'image',
+        componentName: '图片',
+        icon: <ImageIcon />,
+        defaultProps: { description: '', fieldKey: '', layout: { span: 12 } }
+    },
+    {
         type: 'file',
         componentName: t('workflow.componentCategories.fileComponent'),
         icon: <FileIcon />,
@@ -228,6 +235,11 @@ const getBasicComponentTemplates = (t: any): ComponentTemplate[] => [
 
 const getInfoComponentTemplates = (t: any): ComponentTemplate[] => [
     {
+        type: 'sn',
+        componentName: '工单编号 SN',
+        icon: <NumberIcon />,
+        defaultProps: { description: '创建后自动生成，不可编辑', fieldKey: 'sn', layout: { span: 6 } }
+    }, {
         type: 'title',
         componentName: t('workflow.componentCategories.titleComponent'),
         icon: <TitleIcon />,

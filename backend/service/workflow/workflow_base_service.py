@@ -34,11 +34,16 @@ class WorkflowBaseService(BaseService):
         :param request_data:
         :return:
         """
+        from service.workflow.ticket_category import resolve_category
+        resolve_category(tenant_id, operator_id, request_data.setdefault('basic_info', {}))
         from service.workflow.branch_conditions import validate_definition
         validate_definition(request_data)
         from service.ticket.child_tickets import validate_config
         validate_config(tenant_id, request_data)
         basic_info = request_data.get("basic_info")
+        if request_data.get('imported_workflow') or request_data.get('import_as_new_version'):
+            workflow_permission_service_ins.validate_import_admins(
+                tenant_id, request_data.get('advanced_schema', {}).get('permission_info', {}))
         workflow_record_info = WorkflowRecord(tenant_id=tenant_id)
         workflow_record_info.save()
         workflow_id = workflow_record_info.id
@@ -48,7 +53,7 @@ class WorkflowBaseService(BaseService):
         label = request_data.get("advanced_schema", {}).get("customization_info", {}).get("label", {})
         
 
-        workflow_basic_info = BasicInfo(tenant_id=tenant_id, name=basic_info.get('name'), description=basic_info.get("description"), workflow_id=workflow_id, version_id=new_version_id, label=label)
+        workflow_basic_info = BasicInfo(tenant_id=tenant_id, name=basic_info.get('name'), sn_prefix=basic_info.get('sn_prefix', 'SR-'), ticket_category_id=basic_info.get('ticket_category_id'), description=basic_info.get("description"), workflow_id=workflow_id, version_id=new_version_id, label=label)
         workflow_basic_info.save()
         
         workflow_notification_service_ins.add_workflow_notification(operator_id, tenant_id, workflow_id, new_version_id, request_data.get("advanced_schema", {}).get("notification_info", {}))
@@ -85,9 +90,8 @@ class WorkflowBaseService(BaseService):
         user_obj = account_user_service_ins.get_user_by_user_id(tenant_id, operator_id)
         from service.permission.menu_permission import has_permission
         if user_obj.type != "admin" and not simple and not has_permission(tenant_id, operator_id, 'workflow_manage'):
-            permission_workflow_id_list = workflow_permission_service_ins.get_user_permission_workflow_id_list(operator_id)
-            if permission_workflow_id_list:
-                query_params &= Q(id__in=permission_workflow_id_list)
+            allowed = workflow_permission_service_ins.get_user_permission_workflow_id_list(tenant_id, operator_id)
+            query_params &= Q(workflow_id__in=allowed)
 
         query_params &= Q(version__type='default')
         if search_value:
@@ -128,13 +132,21 @@ class WorkflowBaseService(BaseService):
         :return:
         """
         WorkflowRecord.objects.select_for_update().get(tenant_id=tenant_id, id=workflow_id)
+        basic = request_data.setdefault('basic_info', {})
+        from service.workflow.ticket_category import resolve_category
+        resolve_category(tenant_id, operator_id, basic, workflow_id)
         from service.workflow.branch_conditions import validate_definition
         validate_definition(request_data)
         from service.ticket.child_tickets import validate_config
         validate_config(tenant_id, request_data)
         current_version = request_data.get("basic_info", {}).get("version")
         current_version_queryset = WorkflowVersion.objects.filter(workflow_id=workflow_id, tenant_id=tenant_id, name=current_version).all()
+        if request_data.get('imported_workflow') or request_data.get('import_as_new_version'):
+            workflow_permission_service_ins.validate_import_admins(
+                tenant_id, request_data.get('advanced_schema', {}).get('permission_info', {}))
         label = request_data.get("advanced_schema", {}).get("customization_info", {}).get("label", {})
+        if request_data.get('import_as_new_version') and current_version_queryset.exists():
+            raise CustomCommonException('导入新版不能覆盖已有版本，请填写新的版本名称')
         if current_version_queryset.count() == 0:
             # add a new version
             new_version_record = WorkflowVersion(tenant_id=tenant_id, name=current_version, workflow_id=workflow_id, type='candidate')
@@ -142,7 +154,7 @@ class WorkflowBaseService(BaseService):
             new_version_id = new_version_record.id
 
             # add new version whole info
-            workflow_basic_info = BasicInfo(tenant_id=tenant_id, name=request_data.get("basic_info", {}).get('name'), description=request_data.get("basic_info", {}).get("description"), workflow_id=workflow_id, version_id=new_version_id, label=label)
+            workflow_basic_info = BasicInfo(tenant_id=tenant_id, name=request_data.get("basic_info", {}).get('name'), sn_prefix=request_data.get('basic_info', {}).get('sn_prefix', 'SR-'), ticket_category_id=request_data.get('basic_info', {}).get('ticket_category_id'), description=request_data.get("basic_info", {}).get("description"), workflow_id=workflow_id, version_id=new_version_id, label=label)
             workflow_basic_info.save()
 
             workflow_notification_service_ins.add_workflow_notification(operator_id, tenant_id, workflow_id, new_version_id, request_data.get("advanced_schema", {}).get("notification_info", {}))
@@ -162,7 +174,7 @@ class WorkflowBaseService(BaseService):
         else:
             # todo: update exist version's info
             version_id = current_version_queryset.first().id
-            BasicInfo.objects.filter(workflow_id=workflow_id, tenant_id=tenant_id, version_id=version_id).update(name=request_data.get("basic_info", {}).get('name'), description=request_data.get("basic_info", {}).get("description"), label=label)
+            BasicInfo.objects.filter(workflow_id=workflow_id, tenant_id=tenant_id, version_id=version_id).update(name=request_data.get("basic_info", {}).get('name'), sn_prefix=request_data.get('basic_info', {}).get('sn_prefix', 'SR-'), ticket_category_id=request_data.get('basic_info', {}).get('ticket_category_id'), description=request_data.get("basic_info", {}).get("description"), label=label)
 
             workflow_notification_service_ins.update_workflow_notification(tenant_id, workflow_id, version_id, request_data.get("advanced_schema", {}).get("notification_info", {}))
 
@@ -536,6 +548,9 @@ class WorkflowBaseService(BaseService):
             id=workflow_id,
             name=basic_info_obj.name,
             description=basic_info_obj.description,
+            sn_prefix=basic_info_obj.ticket_category.prefix if basic_info_obj.ticket_category else basic_info_obj.sn_prefix,
+            ticket_category_id=str(basic_info_obj.ticket_category_id) if basic_info_obj.ticket_category_id else None,
+            ticket_category_name=basic_info_obj.ticket_category.name if basic_info_obj.ticket_category else '',
             version=version_obj.name,
             tenant_id=str(basic_info_obj.tenant_id),
             label=basic_info_obj.label

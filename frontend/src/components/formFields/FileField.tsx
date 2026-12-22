@@ -16,7 +16,7 @@ import {
     ListItemText,
     Typography
 } from '@mui/material';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uploadTicketFile, uploadDraftFile } from '../../services/ticket';
 import apiClient from '../../services/api';
@@ -54,6 +54,20 @@ function FileField({
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState<string>('');
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const kind = props?.uploadKind === 'image' ? 'image' : 'attachment';
+    const [policy, setPolicy] = useState<any>(null);
+    useEffect(() => {
+        if (mode === 'view') return;
+        let cancelled = false;
+        apiClient.get('/api/v1.0/manage/component_policy').then(response => {
+            if (response.data.code !== 0) throw Error(response.data.msg);
+            if (!cancelled) { setPolicy(response.data.data.rules[kind]); setError(''); }
+        }).catch(() => { if (!cancelled) setError('上传参数加载失败，请刷新页面重试'); });
+        return () => { cancelled = true; };
+    }, [kind, mode]);
+    const maxFiles = Math.min(props?.maxFiles || 50, policy?.maxFiles || 10);
+    const maxSize = Math.min(props?.maxSize || Infinity, (policy?.maxSizeMb || 10) * 1024 * 1024);
+    const accept = policy?.extensions?.map((ext: string) => '.' + ext).join(',') || '';
 
     // 解析为统一展示格式 [{ file_name, file_path }, ...]
     const parseFileValue = (val: any): FileFieldItem[] => {
@@ -96,15 +110,19 @@ function FileField({
     const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const files = event.target.files;
         if (!files || files.length === 0) return;
+        if (!policy || uploading) return;
 
         setError('');
         setUploading(true);
 
-        const maxFiles = props?.maxFiles || 10;
-        const maxSize = props?.maxSize || 10 * 1024 * 1024; // 默认 10MB
         const currentFiles = parseFileValue(value);
 
         for (const file of Array.from(files)) {
+            if (!policy.extensions.includes(file.name.split('.').pop()?.toLowerCase())) {
+                setError('不支持此文件后缀，允许：' + policy.extensions.join('、')); setUploading(false);
+                if (fileInputRef.current) fileInputRef.current.value = '';
+                return;
+            }
             if (file.size > maxSize) {
                 setError(`${t('common.fileUpload.fileTooLarge')}: ${file.name} (${formatFileSize(maxSize)})`);
                 setUploading(false);
@@ -120,8 +138,8 @@ function FileField({
         }
 
         const uploadOne = ticketId
-            ? (file: File) => uploadTicketFile(ticketId, file)
-            : uploadDraftFile;
+            ? (file: File) => uploadTicketFile(ticketId, file, kind)
+            : (file: File) => uploadDraftFile(file, kind);
 
         try {
             const uploadedList: FileFieldItem[] = [];
@@ -133,6 +151,7 @@ function FileField({
                         file_name: res.data.name,
                         file_path: res.data.url
                     });
+                    onChange([...currentFiles, ...uploadedList]);
                 } else {
                     setError((res as { msg?: string })?.msg || t('common.fileUpload.uploadFailed'));
                     setUploading(false);
@@ -140,7 +159,6 @@ function FileField({
                     return;
                 }
             }
-            onChange([...currentFiles, ...uploadedList]);
         } catch (err) {
             setError(t('common.fileUpload.fileProcessingFailed'));
         } finally {
@@ -241,18 +259,18 @@ function FileField({
                             borderColor: '#999'
                         }
                     }}
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={() => { if (policy && !uploading) fileInputRef.current?.click(); }}
                 >
                     <CloudUpload sx={{ fontSize: 48, color: '#666', mb: 1 }} />
                     <Typography variant="body1" sx={{ mb: 1 }}>
                         {t('common.fileUpload.clickToSelect')}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                        {t('common.fileUpload.multipleFilesHint')} {t('common.fileUpload.fileSizeLimit')} {formatFileSize(props?.maxSize || 10 * 1024 * 1024)}
+                        {t('common.fileUpload.multipleFilesHint')} {t('common.fileUpload.fileSizeLimit')} {formatFileSize(maxSize)}
                     </Typography>
-                    {props?.maxFiles && (
+                    {maxFiles && (
                         <Typography variant="caption" color="text.secondary">
-                            {t('common.fileUpload.maxFilesLimit')} {props.maxFiles} {t('common.fileUpload.filesAllowed')}
+                            {t('common.fileUpload.maxFilesLimit')} {maxFiles} {t('common.fileUpload.filesAllowed')}
                         </Typography>
                     )}
                 </Box>
@@ -263,7 +281,8 @@ function FileField({
                 type="file"
                 aria-label={props?.uploadLabel || '上传附件'}
                     multiple
-                    accept={props?.accept || '*'}
+                    accept={accept}
+                    disabled={uploading || !policy}
                     onChange={handleFileSelect}
                     style={{ display: 'none' }}
                 />

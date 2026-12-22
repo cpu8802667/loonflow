@@ -12,11 +12,18 @@ export interface ITicketListQueryParam {
   [propName: string]: any;
 }
 
+export interface TicketFieldFilter {
+  fieldId: string;
+  operator: string;
+  value: any;
+}
+
 export interface IWorkflowListQueryParam {
   searchKey?: string;
 }
 
 export interface INewTicketReqParam {
+  fillSessionId?: string;
   workflowId: string;
   actionId: string;
   fields: any;
@@ -30,6 +37,7 @@ export interface IActionProps {
 }
 
 export interface IHandleTicketReqParam {
+  fillSessionId?: string;
   ticketId: string;
   actionType: string;
   actionId: string;
@@ -75,6 +83,7 @@ export interface IRetreatTicketParam {
 
 
 export interface ITicketListResEntity {
+  sn?: string;
   currentNodeNames?: string[];
   currentAssigneeNames?: string[];
   elapsedMinutes?: number;

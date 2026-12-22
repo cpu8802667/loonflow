@@ -29,11 +29,11 @@ function TaskEditor({ task, schema, onChange, onRemove, hook }: any) {
   const resolvedVersion = followsCurrent ? versions.find(version => version.type === 'default')?.name : task.versionName;
   useEffect(() => { let cancelled = false; setTargets([]);
     if (task.workflowId && resolvedVersion) getWorkflowDetail(task.workflowId, resolvedVersion).then(response => {
-      if (!cancelled && response.code === 0) setTargets(formFields(response.data.workflowFullDefination.formSchema).filter(field => !['sensitive', 'externaldata', 'file'].includes(field.type)));
+      if (!cancelled && response.code === 0) setTargets(formFields(response.data.workflowFullDefination.formSchema).filter(field => !['sensitive', 'externaldata', 'file', 'image', 'sn'].includes(field.type)));
     }).catch(() => { if (!cancelled) setError('子工单字段加载失败'); });
     return () => { cancelled = true; };
   }, [task.workflowId, resolvedVersion]);
-  const sources = formFields(schema).filter(field => !['sensitive', 'externaldata', 'file'].includes(field.type));
+  const sources = formFields(schema).filter(field => !['sensitive', 'externaldata', 'file', 'image'].includes(field.type));
   const mappings = task.fieldMappings || [];
   const previewKeys = new Set<string>(mappings.flatMap((mapping: any) => mapping.sourceType === 'parent_field' ? [mapping.sourceKey] : mapping.sourceType === 'template' ? Array.from(String(mapping.value || '').matchAll(/\{([^{}]+)\}/g), match => match[1]) : []));
   const runPreview = async () => {

@@ -6,6 +6,7 @@ import { ISimpleWorkflowEntity } from '../types/workflow';
 import useSnackbar from '../hooks/useSnackbar';
 import { getSimpleWorkflowList } from '../services/workflow';
 import TicketDetail from './Ticket/TicketDetail';
+import SLADashboard from './SLADashboard';
 
 export default function Workbench() {
   const [workflows, setWorkflows] = useState<ISimpleWorkflowEntity[]>([]);
@@ -26,6 +27,7 @@ export default function Workbench() {
     return () => { cancelled = true; };
   }, [showMessage]);
   return <Box sx={{ width: '100%', minWidth: 0 }}>
+    {!activeWorkflow && !ticketId && <SLADashboard />}
     <Card variant="outlined" sx={{ mb: 3 }}>
       <CardContent sx={{ p: { xs: 2, md: 3 } }}>
         <Typography variant="h5" fontWeight={600} sx={{ mb: 1 }}>工作台</Typography>

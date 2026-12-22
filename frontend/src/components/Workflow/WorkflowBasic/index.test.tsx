@@ -1,0 +1,20 @@
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import WorkflowBasic from './index';
+import apiClient from '../../../services/api';
+jest.mock('react-markdown', () => () => null);
+jest.mock('../../../services/api', () => ({ __esModule: true, default: { get: jest.fn() } }));
+test('selects a central category and preserves its association when editing workflow information', async () => {
+  const service = { id: 'service', name: '服务单', prefix: 'SR-' }, incident = { id: 'incident', name: '事件单', prefix: 'INC-' };
+  (apiClient.get as jest.Mock).mockResolvedValue({ data: { code: 0, data: { categories: [service, incident], total: 2 } } });
+  const change = jest.fn();
+  render(<MemoryRouter><WorkflowBasic basicInfo={{ name: '服务申请', description: '说明', snPrefix: 'SR-', ticketCategoryId: 'service' }} onBasicChange={change} /></MemoryRouter>);
+  await screen.findByDisplayValue('服务单（SR-）');
+  fireEvent.mouseDown(screen.getByRole('combobox'));
+  fireEvent.click(await screen.findByRole('option', { name: '事件单（INC-）' }));
+  expect(change).toHaveBeenLastCalledWith('服务申请', '说明', 'incident', incident);
+  fireEvent.change(screen.getByLabelText('Name *'), { target: { value: '故障申请' } });
+  expect(change).toHaveBeenLastCalledWith('故障申请', '说明', 'incident');
+  expect(screen.queryByLabelText('工单编号 SN 前缀')).not.toBeInTheDocument();
+});

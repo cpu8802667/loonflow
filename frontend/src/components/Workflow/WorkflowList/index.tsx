@@ -1,3 +1,4 @@
+import {ExportWorkflow, ImportWorkflow} from './WorkflowTransfer';
 import apiClient from '../../../services/api';
 import WorkflowDraftManager from './WorkflowDraftManager';
 import { Button, Chip, MenuItem, Card, CardHeader, CircularProgress, Dialog, DialogContent, DialogActions, DialogTitle, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
@@ -75,7 +76,7 @@ export function WorkflowList() {
 
     return (
         <Card>
-            <CardHeader title={t('workflow.workflowList')} />
+            <CardHeader title={t('workflow.workflowList')} action={<><ImportWorkflow/> <Button component={Link} to="/workflow/categories" variant="outlined">工单类型管理</Button></>} />
             <Grid container spacing={4} justifyContent="left" alignItems="center" sx={{ 'marginLeft': '10px' }}>
                 <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                     <TextField fullWidth label={t('common.searchWithKeyword')} onChange={(event: React.ChangeEvent<HTMLInputElement>) => { setSearchKey(event.target.value); setPage(0); }} />
@@ -129,7 +130,7 @@ export function WorkflowList() {
                                         {workflowData.status === 'draft' ? <Button component={Link}
                                             to={`/workflow/${workflowData.workflowId || '00000000-0000-0000-0000-000000000000'}?${new URLSearchParams({ draft_id: workflowData.id, ...(workflowData.version ? { version_name: workflowData.version } : {}) })}`}>
                                             {t('workflow.draft.continue')}</Button>
-                                            : <><Button onClick={() => setOpenedWorkflowIdVersion(workflowData.workflowId)}>版本管理</Button><Button disabled={busy} color={workflowData.isActive === false ? 'success' : 'warning'} onClick={() => setToggle(workflowData)}>{workflowData.isActive === false ? '启用' : '禁用'}</Button></>}
+                                            : <><Button onClick={() => setOpenedWorkflowIdVersion(workflowData.workflowId)}>版本管理</Button><ExportWorkflow id={workflowData.workflowId}/><ImportWorkflow id={workflowData.workflowId} name={workflowData.name}/><Button disabled={busy} color={workflowData.isActive === false ? 'success' : 'warning'} onClick={() => setToggle(workflowData)}>{workflowData.isActive === false ? '启用' : '禁用'}</Button></>}
                                         {workflowData.status === 'draft' && <Button color="error" onClick={() => setDraftManager(workflowData)}>管理／删除草稿</Button>}
                                     </TableCell>
                                 </TableRow>

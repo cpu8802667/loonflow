@@ -217,7 +217,7 @@ def validate_definition(data):
                 for rule in group['conditions']:
                     kind, key = prop(rule, 'field_type'), prop(rule, 'field_name')
                     if kind not in ('creator', 'creator_department', 'creator_role'):
-                        if key not in fields or fields[key].get('type') in ('sensitive', 'file', 'inline_table', 'externaldata'):
+                        if key not in fields or fields[key].get('type') in ('sensitive', 'file', 'image', 'inline_table', 'externaldata'):
                             raise CustomCommonException('条件引用的字段已删除或不支持条件判断')
                         actual = fields[key].get('type')
                         expected = 'text' if actual == 'title' else ('checkbox' if actual == 'select' and fields[key].get('props', {}).get('multiple') else actual)

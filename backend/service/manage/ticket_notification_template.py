@@ -78,7 +78,7 @@ def build_wecom_ticket_text(ticket, ticket_node):
              f'<font color="warning">{heading}</font>', '']
     if visible('title'):
         lines.append(detail_line('标题', short_text(ticket.title, 50)))
-    sn = (ticket.label or {}).get('sn')
+    sn = getattr(ticket, 'sn', None) or (ticket.label or {}).get('sn')
     if sn and visible('sn'):
         lines.append(detail_line('工单编号', short_text(sn, 40)))
     if visible('creator'):

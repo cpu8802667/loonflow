@@ -40,7 +40,7 @@ class TicketChildTasksView(BaseView):
                     version_id = task.child.workflow_version_id if child_id else task.payload.get('version_id')
                     info = BasicInfo.objects.filter(tenant_id=tenant, version_id=version_id).first() if version_id else None
                     tasks.append({'key': task.task_key, 'name': task.name, 'state': task.state, 'error': task.error,
-                        'ticket_id': child_id, 'title': task.child.title if child_id else '',
+                        'ticket_id': child_id, 'sn': task.child.sn if child_id else '', 'title': task.child.title if child_id else '',
                         'workflow_name': info.name if info else task.payload.get('workflow_name', ''),
                         'current_nodes': current_nodes, 'pending_count': pending.count(),
                         'pending_people': [{'name': p.name, 'alias': p.alias, 'email': p.email, 'phone': p.phone} for p in pending[:3]]})
@@ -54,7 +54,7 @@ class TicketChildTasksView(BaseView):
                         parent_id = str(ticket.parent_ticket_id)
                         parent = Record.objects.get(tenant_id=tenant, id=parent_id)
                         info = BasicInfo.objects.filter(tenant_id=tenant, version_id=parent.workflow_version_id).first()
-                        parent_info = {'id': parent_id, 'title': parent.title, 'workflow_name': info.name if info else '',
+                        parent_info = {'id': parent_id, 'sn': parent.sn, 'title': parent.title, 'workflow_name': info.name if info else '',
                             'state': parent.act_state, 'created_at': parent.created_at.isoformat(),
                             'current_nodes': list(Node.objects.filter(tenant_id=tenant, ticket=parent, is_active=True).values_list('node__name', flat=True))}
                 except (CustomCommonException, Record.DoesNotExist):

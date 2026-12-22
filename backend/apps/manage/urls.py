@@ -1,4 +1,7 @@
 from apps.manage.views import NotificationTestView
+from apps.manage.component_views import ComponentPolicyView
+from apps.ticket.timing_views import TimingSettingsView, TimingReportView
+from apps.ticket.sla_views import SLAServiceView
 from django.urls import path
 from apps.manage.views import index, CommonConfigView, NotificationView, SimpleNotificationView, NotificationDetailView
 from apps.manage.auth_views import (
@@ -12,6 +15,10 @@ from apps.manage.auth_views import (
 )
 
 urlpatterns = [
+    path('/sla/services', SLAServiceView.as_view()),
+    path('/timing', TimingSettingsView.as_view()),
+    path('/timing/report', TimingReportView.as_view()),
+    path('/component_policy', ComponentPolicyView.as_view()),
     path("/notifications/<str:notification_id>/test", NotificationTestView.as_view()),
     path("", index),
     path("/common", CommonConfigView.as_view()),

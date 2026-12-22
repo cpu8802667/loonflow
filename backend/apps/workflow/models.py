@@ -32,6 +32,18 @@ class BaseWorkflowModel(BaseCommonModel):
 
 
 
+class TicketCategory(BaseCommonModel):
+    name = models.CharField(max_length=50)
+    prefix = models.CharField(max_length=20)
+    description = models.CharField(max_length=200, default='', blank=True)
+    is_default = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['tenant_id', 'prefix'], name='unique_ticket_category_prefix'),
+                       models.UniqueConstraint(fields=['tenant_id', 'name'], name='unique_ticket_category_name'),
+                       models.UniqueConstraint(fields=['tenant_id'], condition=models.Q(is_default=True), name='unique_default_ticket_category')]
+
+
 class BasicInfo(BaseWorkflowModel):
     """
     workflow basic info
@@ -39,6 +51,8 @@ class BasicInfo(BaseWorkflowModel):
     workflow = models.ForeignKey(Record, db_constraint=False, null=False, on_delete=models.DO_NOTHING, related_name='basic_info')
     name = models.CharField("name", max_length=50)
     description = models.CharField("description", max_length=200)
+    sn_prefix = models.CharField(max_length=20, default='SR-')
+    ticket_category = models.ForeignKey(TicketCategory, null=True, blank=True, on_delete=models.PROTECT, db_constraint=False, related_name='workflow_bindings')
 
 class Notification(BaseWorkflowModel):
     """
@@ -125,6 +139,8 @@ class Component(BaseWorkflowModel):
         ('cascade', 'cascade'),
         ('user', 'user'),
         ('file', 'file'),
+        ('image', 'image'),
+        ('sn', 'sn'),
         ('richtext', 'richtext'),
         ('externaldata', 'externaldata'),
         ('row', 'row'),

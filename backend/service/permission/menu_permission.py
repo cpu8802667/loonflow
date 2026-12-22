@@ -3,11 +3,19 @@ from apps.account.models import User, Role, UserRole
 from service.exception.custom_common_exception import CustomCommonException
 
 CATALOG = {
+    'ticket_export': '工单管理 / 工单报表（导出）',
+    'sla_analysis': '服务目录 / 服务分析',
+    'sla_improvement': '服务目录 / 持续改进',
+    'sla_diagnostics': '工作台 / SLA管理检查',
+    'setting_sla': '服务目录 / 服务标准',
+    'setting_statistics': '服务目录 / 统计任务',
+    'ticket_statistics': '服务目录 / 计时日报（全租户）',
     'ticket_view': '工单管理 / 工单查看', 'ticket_intervene': '工单管理 / 工单干预', 'ticket_all': '工单管理 / 所有工单',
     'workflow_manage': '工作流管理', 'user_manage': '组织架构 / 用户及部门管理', 'role_manage': '组织架构 / 角色管理',
     'setting_tenant': '系统设置 / 租户设置', 'setting_application': '系统设置 / 应用管理',
     'setting_notification': '系统设置 / 通知配置', 'setting_mail': '系统设置 / 邮件服务',
     'setting_authentication': '系统设置 / 登录认证',
+    'setting_components': '系统设置 / 组件参数',
 }
 
 
@@ -29,6 +37,7 @@ def has_permission(tenant, user_id, key):
 
 
 VIEW_PERMISSIONS = {
+    'TicketExportView': 'ticket_export',
     **dict.fromkeys(['RoleView', 'RoleDetailView', 'RoleUserView'], 'role_manage'),
     **dict.fromkeys(['UserView', 'UserDetailView', 'UserResetPasswordView', 'UserRoleView', 'DeptView', 'DeptDetailView',
         'DeptParentDeptView', 'RegistrationPolicyView'], 'user_manage'),

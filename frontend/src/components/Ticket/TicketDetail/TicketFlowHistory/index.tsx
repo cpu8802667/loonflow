@@ -20,7 +20,7 @@ export default function TicketFlowHistory({ ticketId, refreshToken, canEdit = fa
   const [processorId, setProcessorId] = useState(''), [reason, setReason] = useState(''), [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false), [reload, setReload] = useState(0);
   const { t } = useTranslation();
-  const displayAction = (item: ITicketFlowHistoryItem) => item.actionName || (item.processorInfo?.processorType === 'system' && item.actionType === 'other'
+  const displayAction = (item: ITicketFlowHistoryItem) => item.actionName || (item.actionType === 'suspend' ? '挂起' : item.actionType === 'resume' ? '恢复处理' : item.processorInfo?.processorType === 'system' && item.actionType === 'other'
     ? '系统处理' : t('ticket.actionName.' + item.actionType, { defaultValue: '其他操作' }));
   useEffect(() => {
     let cancelled = false;

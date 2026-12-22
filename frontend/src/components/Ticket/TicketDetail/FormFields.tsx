@@ -20,7 +20,7 @@ export default function FormFields({ schema, ticketId, onChange }: Props) {
     {rows.map((row, rowIndex) => <Box key={row.id} sx={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))' }}>
       {row.children.map(field => {
         const span = row.children.length === 1 ? 12 : Math.min(12, Math.max(1, field.layout?.span || 12));
-        const multiline = ['textarea', 'richtext', 'file', 'externaldata', 'inline_table'].includes(field.type);
+        const multiline = ['textarea', 'richtext', 'file', 'image', 'externaldata', 'inline_table'].includes(field.type);
         return <Box key={field.id} role="group" aria-label={field.componentName} sx={{
           gridColumn: { xs: 'span 12', md: `span ${span}` }, minWidth: 0,
           display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '128px minmax(0, 1fr)' },

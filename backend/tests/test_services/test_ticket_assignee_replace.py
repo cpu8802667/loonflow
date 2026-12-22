@@ -6,7 +6,7 @@ from service.ticket.ticket_node_service import ticket_node_service_ins
 class TicketAssigneeReplaceTests(SimpleTestCase):
     def replace(self, results, source=''):
         record = Mock(assignee_type='users', assignee='pending,other', all_assignee_result=results)
-        with patch('service.ticket.ticket_node_service.TicketNode.objects') as objects:
+        with patch('service.ticket.ticket_node_service.TicketNode.objects') as objects, patch('service.ticket.timing.sync'):
             objects.get.return_value = record
             ticket_node_service_ins.replace_node_assignee('tenant', 'ticket', 'admin', 'node', source, 'new')
             return objects.filter.return_value.update.call_args.kwargs

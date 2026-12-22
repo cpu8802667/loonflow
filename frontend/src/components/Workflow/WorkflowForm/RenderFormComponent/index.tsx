@@ -4,6 +4,7 @@ import InlineTableDesigner from '../InlineTableDesigner';
 import SensitiveField from '../../../formFields/SensitiveField';
 import { useTranslation } from 'react-i18next';
 import { IWorkflowComponent } from "../../../../types/workflow";
+import ImageField from '../../../formFields/ImageField';
 import {
     CheckboxField,
     DateField,
@@ -77,10 +78,10 @@ function RenderFormComponent({ component, handleComponentUpdate, ticketId, workf
     // 同步value状态
     useEffect(() => {
         const currentValue = component?.props?.value ?? component?.props?.defaultValue;
-        if (currentValue !== undefined && currentValue !== value) {
-            setValue(currentValue);
-        }
-    }, [component?.props?.value, component?.props?.defaultValue, value]);
+        // Restoring an empty snapshot must clear local input state as well.
+        setValue(currentValue !== undefined ? currentValue
+            : (component?.type === 'user' || component?.type === 'department') && component?.props?.multiple ? [] : '');
+    }, [component?.props?.value, component?.props?.defaultValue, component?.type, component?.props?.multiple]);
 
     // 添加防护措施，确保组件参数有效
     if (!component || !component.type) {
@@ -182,6 +183,8 @@ function RenderFormComponent({ component, handleComponentUpdate, ticketId, workf
                     props={component.props}
                 />
             );
+        case 'image':
+            return <ImageField value={value} fieldRequired={component.componentPermission === 'required'} onChange={handleFieldChange} mode={component.componentPermission === 'readonly' ? 'view' : 'edit'} props={component.props} ticketId={ticketId} />;
         case 'file':
             return (
                 <FileField
@@ -234,6 +237,8 @@ function RenderFormComponent({ component, handleComponentUpdate, ticketId, workf
                     value={value}
                 />
             );
+        case 'sn':
+            return <TextField value={value || '创建后自动生成'} onChange={() => {}} mode="view" props={component.props} />;
         case 'created_at':
             return (
                 <TicketCreatedAtField

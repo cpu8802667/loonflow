@@ -30,12 +30,12 @@ export function ConditionValueInput({ rule, field, onChange }: { rule: Condition
     value={Array.isArray(rule.value) ? rule.value.join('\n') : rule.value ?? ''} onChange={e => onChange(list ? e.target.value.split('\n') : e.target.value)} />;
 }
 
-export default function ConditionExpressionEditor({ value, onChange, formSchema }: { value: ConditionGroup[] | string; onChange: (value: ConditionGroup[]) => void; formSchema: IFormSchema }) {
+export default function ConditionExpressionEditor({ value, onChange, formSchema, includeApplicant = true, description }: { value: ConditionGroup[] | string; onChange: (value: ConditionGroup[]) => void; formSchema: IFormSchema; includeApplicant?: boolean; description?: string }) {
   const groups = Array.isArray(value) ? value : [];
-  const fields = conditionFields(formSchema);
+  const fields = conditionFields(formSchema).filter(field => includeApplicant || !['creator', 'creator_department', 'creator_role'].includes(field.type));
   const update = (index: number, next: ConditionGroup) => onChange(groups.map((g, i) => i === index ? next : g));
   return <Stack spacing={2}>
-    <Alert severity="info">选择判断对象、判断方式和比较值即可。条件组之间满足任意一组即可进入本分支。</Alert>
+    <Alert severity="info">{description || '选择判断对象、判断方式和比较值即可。条件组之间满足任意一组即可进入本分支。'}</Alert>
     {!!value && !Array.isArray(value) && <Alert severity="warning">此分支使用旧表达式，请重新配置可视化条件后保存。</Alert>}
     {groups.map((group, index) => <Paper key={group.id} variant="outlined" sx={{ p: 1.5 }}>
       <Stack direction="row" alignItems="center" spacing={1} mb={2}>

@@ -30,3 +30,4 @@ test('intervention has one entry per ticket and bulk close requires reason and c
   await waitFor(() => expect(batchCloseTickets).toHaveBeenCalledWith(['ticket-0'], '清理测试工单'));
   await screen.findByText(/已关闭 1 张/);
 });
+jest.mock('./FieldSearch', () => () => null);

@@ -63,7 +63,7 @@ def validate_config(tenant, data):
                     for rule in group['conditions']:
                         if rule.get('field_type') not in ('creator', 'creator_department', 'creator_role'):
                             source = fields.get(rule.get('field_name'))
-                            if not source or source.get('type') in ('sensitive', 'externaldata', 'file'):
+                            if not source or source.get('type') in ('sensitive', 'externaldata', 'file', 'image'):
                                 raise CustomCommonException('生成条件引用的父字段不存在或不支持判断')
             version = resolve_version(tenant, task)
             if not version or version.type == 'archived' or not version.workflow.is_active:
@@ -81,11 +81,11 @@ def validate_config(tenant, data):
                 if mapping.get('source_type') not in ('parent_field', 'constant', 'template'):
                     raise CustomCommonException('请选择有效的字段来源')
                 target = targets.get(mapping.get('target_key'))
-                if not target or target.type in ('sensitive', 'externaldata', 'file'):
+                if not target or target.type in ('sensitive', 'externaldata', 'file', 'image', 'sn'):
                     raise CustomCommonException('子工单映射字段不存在或不支持自动复制')
                 if mapping.get('source_type') == 'parent_field':
                     source = fields.get(mapping.get('source_key'))
-                    if not source or source.get('type') in ('sensitive', 'externaldata', 'file'):
+                    if not source or source.get('type') in ('sensitive', 'externaldata', 'file', 'image'):
                         raise CustomCommonException('父工单映射字段不存在或不支持自动复制')
             if props.get('child_generation', 'visual') == 'visual':
                 starts = WorkflowNode.objects.filter(tenant_id=tenant, version=version, type='start')
@@ -228,7 +228,7 @@ def reconcile(tenant, ticket_id, create_only=False):
                 from service.ticket.ticket_field_service import ticket_field_service_ins
                 values = ticket_field_service_ins.get_ticket_all_field_value(tenant, parent.id)
                 context = applicant_context(tenant, parent.creator_id)
-                permitted = set(Component.objects.filter(tenant_id=tenant, workflow_id=parent.workflow_id, version_id=parent.workflow_version_id).exclude(type__in=['sensitive', 'externaldata', 'file']).values_list('component_key', flat=True)) | {'title'}
+                permitted = set(Component.objects.filter(tenant_id=tenant, workflow_id=parent.workflow_id, version_id=parent.workflow_version_id).exclude(type__in=['sensitive', 'externaldata', 'file', 'image']).values_list('component_key', flat=True)) | {'title'}
                 config = json.loads(json.dumps(entry.node.props or {}, cls=DjangoJSONEncoder))
                 batch = ChildTicketBatch.objects.create(tenant_id=tenant, parent=parent, node=entry.node, config=config, creator_id=parent.creator_id)
                 for task in config.get('child_tasks', []):
@@ -288,7 +288,7 @@ def run_batch(batch):
                     raise CustomCommonException('子工作流开始节点必须只有一条提交出线')
                 defaults = {field.component_key: field.props.get('value', field.props.get('default_value'))
                     for field in Component.objects.filter(tenant_id=batch.tenant_id, version=version)
-                    if field.type not in ('sensitive', 'externaldata', 'file') and field.props.get('value', field.props.get('default_value')) is not None}
+                    if field.type not in ('sensitive', 'externaldata', 'file', 'image') and field.props.get('value', field.props.get('default_value')) is not None}
                 fields = {**defaults, **payload.get('fields', {})}
                 fields.setdefault('title', '%s－%s' % (batch.parent.title, task.name))
                 if payload.get('creation_mode') == 'draft':

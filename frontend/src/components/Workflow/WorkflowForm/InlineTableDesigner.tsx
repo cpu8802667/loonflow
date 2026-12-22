@@ -27,6 +27,7 @@ export default function InlineTableDesigner({ tableId, columns, selectedKey, onC
       }
       const template = JSON.parse(event.dataTransfer.getData('application/json'));
       if (template.type === 'file') { setError('附件不适合内联表，请放在普通表单字段中'); return; }
+      if (template.type === 'image') { setError('图片不适合内联表，请放在普通表单字段中'); return; }
       if (!supportsInlineTableColumn(template.type)) { setError('仅支持文本、数字、选项、人员部门、日期时间和外部数据源列，不支持附件、富文本、嵌套表和系统信息'); return; }
       if (columns.length >= 20) { setError('最多配置20列'); return; }
       if (template.type === 'externaldata' && columns.filter(col => col.type === 'externaldata').length >= 3) { setError('最多配置3个外部数据源列'); return; }

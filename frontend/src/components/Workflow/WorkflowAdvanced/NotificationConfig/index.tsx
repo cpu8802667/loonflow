@@ -72,6 +72,7 @@ function NotificationConfig({ onNotificationConfigChange, notificationConfig, fo
             }
         });
         fields.push({ key: 'created_at', label: t('common.createdAt') });
+        if (!fields.some(field => field.key === 'sn')) fields.push({ key: 'sn', label: '工单编号 SN' });
         fields.push({ key: 'updated_at', label: t('common.updatedAt') });
         fields.push({ key: 'creator', label: t('common.creator') });
 

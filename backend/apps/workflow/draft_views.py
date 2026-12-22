@@ -7,6 +7,8 @@ from django.core.exceptions import ValidationError
 from apps.loon_base_view import BaseView
 from apps.workflow.models import Draft, DraftRevision
 from service.permission.user_permission import user_permission_check
+from service.workflow.workflow_permission_service import workflow_permission_service_ins
+from service.exception.custom_common_exception import CustomCommonException
 
 MAX_CONTENT_BYTES = 2 * 1024 * 1024
 
@@ -115,6 +117,14 @@ class WorkflowDraftDetailView(BaseView):
                 if not isinstance(content['formSchema'].get('componentInfoList'), list) or not all(
                     isinstance(content['processSchema'].get(key), list) for key in ['nodeInfoList', 'edgeInfoList']):
                     raise ValueError('Invalid draft collections')
+                if expected == 0 and (content.get('importedWorkflow') or content.get('importAsNewVersion')):
+                    info = content['advancedSchema'].get('permissionInfo')
+                    if not isinstance(info, dict):
+                        return response(-1, msg='缺少目标环境管理员配置')
+                    workflow_permission_service_ins.validate_import_admins(request.META['HTTP_TENANTID'], {
+                        'admin_id_list': info.get('adminIdList', []),
+                        'admin_role_id_list': info.get('adminRoleIdList', []),
+                    })
             source = body.get('source_workflow_id')
             source = uuid.UUID(source) if source else None
             if source and source.int == 0:
@@ -122,6 +132,8 @@ class WorkflowDraftDetailView(BaseView):
             version = body.get('source_version', '')
             if not isinstance(version, str) or len(version) > 50:
                 raise ValueError('Invalid version')
+        except CustomCommonException as exc:
+            return response(-1, msg=str(exc))
         except (KeyError, ValueError, TypeError, ValidationError):
             return response(-1, msg='Invalid draft payload', status=400)
         with transaction.atomic():

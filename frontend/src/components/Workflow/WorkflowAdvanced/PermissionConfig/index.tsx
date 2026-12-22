@@ -19,7 +19,7 @@ async function fetchOptions(kind: Kind, search: string, ids: string[] = []): Pro
         label: kind === 'user' && item.alias ? `${item.name}(${item.alias})` : item.path || item.name }));
 }
 
-function PermissionPicker({ label, kind, ids, onChange }: { label: string; kind: Kind; ids: string[]; onChange: (ids: string[]) => void }) {
+export function PermissionPicker({ label, kind, ids, onChange }: { label: string; kind: Kind; ids: string[]; onChange: (ids: string[]) => void }) {
     const [options, setOptions] = useState<Option[]>([]);
     const [selected, setSelected] = useState<Option[]>([]);
     const [loading, setLoading] = useState(false);
@@ -71,7 +71,8 @@ export default function PermissionConfig({ permissionConfig, onPermissionConfigC
     return <Box sx={{ maxWidth: 760 }}><Stack spacing={3}>
         <Alert severity="info">人员、角色或部门满足任意一项即获得权限。工单干预权限包含查看权限；角色成员调整后实时生效。</Alert>
         <Stack spacing={2}><Typography fontWeight={600}>流程管理员</Typography>
-            {picker('adminIdList', '管理员（可多选）', 'user')}</Stack>
+            {picker('adminIdList', '管理员（可多选）', 'user')}
+            {picker('adminRoleIdList', '管理员角色', 'role')}</Stack>
         <Stack spacing={2}><Typography fontWeight={600}>工单干预</Typography>
             {picker('dispatcherIdList', '工单干预人员', 'user')}
             {picker('dispatcherRoleIdList', '工单干预角色', 'role')}</Stack>

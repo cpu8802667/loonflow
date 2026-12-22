@@ -1,9 +1,17 @@
+import TicketReports from './components/TicketReports';
+import ServiceAnalysis from './components/ServiceAnalysis';
+import ImprovementGuide from './components/ImprovementGuide';
 import MailSettingsPage from './components/Setting/Mail';
+import ComponentSettings from './components/Setting/ComponentSettings';
+import TimingSettings from './components/Setting/TimingSettings';
+import SLAServiceCatalog from './components/Setting/SLAServiceCatalog';
+import TimingReport from './components/Ticket/TimingReport';
+import TicketCategories from './components/Workflow/TicketCategories';
 import { ReactNode, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { getMyMenuPermissions } from './services/menuPermission';
 import { beginMenuPermissionLoad, setMenuPermissions } from './store/authSlice';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import SnackbarProvider from './components/commonComponents/Snackbar/SnackbarProvider';
 import { getTenantByDomain } from './services/tenant';
 import { setTenantBasicInfo } from './store';
@@ -134,11 +142,16 @@ const App = () => {
         path={'/ticket/all'}
         element={<PrivateRoute element={<Layout children={<AllTicket />} />} />}
       />
+      <Route key={'ticketReports'} path={'/ticket/reports'} element={<PrivateRoute element={<Layout children={<TicketReports />} />} />} />
+      <Route key={'legacyTimingReport'} path={'/ticket/statistics'} element={<Navigate to="/service/statistics" replace />} />
       <Route key={'ticketDetail'}
         path={'/ticket/:ticketId'}
         element={<PrivateRoute element={<Layout children={<TicketDetailPage />} />} />}
       />
     </Route>,
+    <Route
+      key={'ticketCategories'} path={'/workflow/categories'} element={<PrivateRoute element={<Layout children={<TicketCategories />} />} />}
+    />,
     <Route
       key={'workflow'}
       path={'/workflow'}
@@ -149,6 +162,14 @@ const App = () => {
       path={'/workflow/:workflowId'}
       element={<PrivateRoute element={<Layout children={<WorkflowDetail />} />} />}
     />,
+    <Route key={'serviceDirectory'} path={'/service'}>
+      <Route key={'serviceCatalog'} path={'/service/catalog'} element={<PrivateRoute element={<Layout children={<SLAServiceCatalog />} />} />} />
+      <Route key={'serviceGuide'} path={'/service/guide'} element={<PrivateRoute element={<Layout children={<ImprovementGuide />} />} />} />
+      <Route key={'serviceAnalysis'} path={'/service/analysis'} element={<PrivateRoute element={<Layout children={<ServiceAnalysis />} />} />} />
+      <Route key={'serviceImprovements'} path={'/service/improvements'} element={<PrivateRoute element={<Layout children={<ServiceAnalysis initialImprove />} />} />} />
+      <Route key={'serviceTiming'} path={'/service/timing'} element={<PrivateRoute element={<Layout children={<TimingSettings />} />} />} />
+      <Route key={'serviceStatistics'} path={'/service/statistics'} element={<PrivateRoute element={<Layout children={<TimingReport />} />} />} />
+    </Route>,
     <Route
       key={'organization'}
       path={'/organization'}
@@ -179,6 +200,9 @@ const App = () => {
         element={<PrivateRoute element={<Layout children={<NotificationList />} />} />}
       />
       <Route key={'mail'} path={'/setting/mail'} element={<PrivateRoute element={<Layout children={<MailSettingsPage />} />} />} />
+        <Route key={'components'} path={'/setting/components'} element={<PrivateRoute element={<Layout children={<ComponentSettings />} />} />} />
+        <Route key={'timing'} path={'/setting/timing'} element={<Navigate to="/service/timing" replace />} />
+        <Route key={'slaCatalog'} path={'/setting/sla'} element={<Navigate to="/service/catalog" replace />} />
       <Route key={'authentication'}
         path={'/setting/authentication'}
         element={<PrivateRoute element={<Layout children={<AuthenticationList />} />} />}

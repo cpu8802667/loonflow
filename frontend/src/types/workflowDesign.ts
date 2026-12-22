@@ -42,7 +42,7 @@ export interface IFormField {
 
 export interface ComponentTemplate {
     // type must be snake_case
-    type: 'text' | 'textarea' | 'number' | 'select' | 'radio' | 'checkbox' | 'time' | 'date' | 'datetime' | 'user' | 'department' | 'file' | 'link' | 'richtext' | 'externaldata' | 'sensitive' | 'inline_table' | 'creator_info' | 'created_at' | 'act_state' | 'workflow_info' | 'current_assignee_infos' | 'title' | 'ticket_node_infos';
+    type: 'text' | 'textarea' | 'number' | 'select' | 'radio' | 'checkbox' | 'time' | 'date' | 'datetime' | 'user' | 'department' | 'file' | 'image' | 'sn' | 'link' | 'richtext' | 'externaldata' | 'sensitive' | 'inline_table' | 'creator_info' | 'created_at' | 'act_state' | 'workflow_info' | 'current_assignee_infos' | 'title' | 'ticket_node_infos';
     componentName: string;
     icon: React.ReactNode;
     defaultProps: Partial<IFormField>;

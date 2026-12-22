@@ -92,12 +92,14 @@ function WorkflowDetailEditor() {
     }, []);
 
     // 更新基础信息的回调函数
-    const onBasicChange = useCallback((name: string, description: string) => {
+    const onBasicChange = useCallback((name: string, description: string, categoryId = '', category?: { name: string; prefix: string }) => {
         setWorkflowDetailInfo(prev => ({
             ...prev,
             basicInfo: {
                 ...prev.basicInfo,
                 name: name,
+                ticketCategoryId: categoryId,
+                ...(category ? { ticketCategoryName: category.name, snPrefix: category.prefix } : {}),
                 description: description
             }
         }));

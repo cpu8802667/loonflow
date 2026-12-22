@@ -1,4 +1,5 @@
 import time
+from django.db import transaction
 from apps.ticket.models import Node as TicketNode
 from service.workflow import workflow_node_service
 from service.exception.custom_common_exception import CustomCommonException
@@ -54,7 +55,8 @@ class TicketNodeService(BaseService):
         return True
 
     @classmethod
-    def update_ticket_node_record(cls, tenant_id:str, operator_id:str, node_info_list:list) -> bool:
+    @transaction.atomic
+    def update_ticket_node_record(cls, tenant_id:str, operator_id:str, node_info_list:list, timing_reason='transition') -> bool:
         """
         update ticket node record
         :param tenant_id:
@@ -139,6 +141,10 @@ class TicketNodeService(BaseService):
                 parallel_node_id = need_update_node.get("parallel_node_id"),
                 in_accept_wait = need_update_node.get("in_accept_wait", False)
             )
+        if node_info_list:
+            from service.ticket.timing import sync
+            sync(tenant_id, node_info_list[0]['ticket_id'], reason=timing_reason, reenter=[info['node_id'] for info in need_update_node_list
+                if not info.get('timing_keep_visit') and not any((info.get('all_assignee_result') or {}).values())])
     @classmethod
     def get_ticket_node_by_node_id(cls, tenant_id: str, ticket_id: str, node_id: str) -> TicketNode:
         """
@@ -205,6 +211,8 @@ class TicketNodeService(BaseService):
                 exist_ticket_node_record.all_assignee_result = currnet_all_assignee_result
             
             TicketNode.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, node_id=node_id).update(assignee=new_assignee, all_assignee_result=currnet_all_assignee_result)
+            from service.ticket.timing import sync
+            sync(tenant_id, ticket_id, 'assignment')
         else:
             raise CustomCommonException("This ticket does not support replace assignee")
         

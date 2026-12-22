@@ -7,3 +7,4 @@ class TicketConfig(AppConfig):
 
     def ready(self):
         from . import child_signals  # noqa: F401
+        from . import timing_signals  # noqa: F401

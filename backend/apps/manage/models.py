@@ -2,6 +2,13 @@ from django.db import models
 from apps.loon_base_model import BaseCommonModel
 
 
+class ComponentPolicy(BaseCommonModel):
+    rules = models.JSONField(default=dict)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['tenant_id'], name='unique_component_policy_tenant')]
+
+
 class Notification(BaseCommonModel):
     """
     notice config, need encrypt

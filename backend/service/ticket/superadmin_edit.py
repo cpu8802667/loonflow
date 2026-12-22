@@ -11,7 +11,7 @@ from service.exception.custom_common_exception import CustomCommonException
 
 logger = logging.getLogger('django')
 EDITABLE = {'title', 'text', 'textarea', 'richtext', 'number', 'date', 'time', 'datetime',
-            'select', 'radio', 'checkbox', 'user', 'department', 'file', 'inline_table', 'sensitive'}
+            'select', 'radio', 'checkbox', 'user', 'department', 'file', 'image', 'inline_table', 'sensitive'}
 
 
 def require_superadmin(tenant, user):

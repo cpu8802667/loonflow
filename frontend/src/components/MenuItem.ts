@@ -1,5 +1,5 @@
 // src/components/MenuItem.ts
-import { AccountTree as AccountTreeIcon, Assignment as AssignmentIcon, Home as HomeIcon, Schema as SchemaIcon, Settings as SettingsIcon } from '@mui/icons-material';
+import { AccountTree as AccountTreeIcon, Assignment as AssignmentIcon, Home as HomeIcon, Schema as SchemaIcon, Settings as SettingsIcon, MenuBook as MenuBookIcon } from '@mui/icons-material';
 import { useTranslation } from 'react-i18next';
 import { useSelector } from 'react-redux';
 import { hasMenuPermission } from '../utils/menuPermission';
@@ -39,6 +39,7 @@ const useMenuItems = (): IMenuItem[] => {
         { text: t('menu.ticketRelation'), path: '/ticket/relation', component: Home },
         { isVisibleInMenu: allowed('ticket_view'), text: t('menu.ticketView'), path: '/ticket/view', component: Home },
         { isVisibleInMenu: allowed('ticket_intervene'), text: t('menu.ticketIntervene'), path: '/ticket/intervene', component: Home },
+        { isVisibleInMenu: allowed('ticket_export'), text: '工单报表', path: '/ticket/reports', component: Home },
         { isVisibleInMenu: allowed('ticket_all'), text: t('menu.ticketAll'), path: '/ticket/all', component: Home },
       ],
     },
@@ -48,6 +49,20 @@ const useMenuItems = (): IMenuItem[] => {
       icon: SchemaIcon,
       isVisibleInMenu: allowed('workflow_manage'),
       component: Home
+    },
+    {
+      text: '服务目录',
+      path: '/service',
+      icon: MenuBookIcon,
+      isVisibleInMenu: ['setting_sla', 'setting_statistics', 'ticket_statistics', 'sla_analysis'].some(allowed),
+      children: [
+        { isVisibleInMenu: allowed('sla_analysis'), text: '改进指南', path: '/service/guide', component: Home },
+        { isVisibleInMenu: allowed('setting_sla'), text: '服务标准', path: '/service/catalog', component: Home },
+        { isVisibleInMenu: allowed('sla_analysis'), text: '服务分析', path: '/service/analysis', component: Home },
+        { isVisibleInMenu: allowed('sla_improvement') && allowed('sla_analysis'), text: '持续改进', path: '/service/improvements', component: Home },
+        { isVisibleInMenu: allowed('setting_statistics'), text: '统计任务', path: '/service/timing', component: Home },
+        { isVisibleInMenu: allowed('ticket_statistics'), text: '计时日报', path: '/service/statistics', component: Home },
+      ],
     },
     {
       text: t('menu.organization'),
@@ -63,12 +78,13 @@ const useMenuItems = (): IMenuItem[] => {
       text: t('menu.setting'),
       path: '/setting',
       icon: SettingsIcon,
-      isVisibleInMenu: ['setting_tenant', 'setting_application', 'setting_notification', 'setting_mail', 'setting_authentication'].some(allowed),
+      isVisibleInMenu: ['setting_tenant', 'setting_application', 'setting_notification', 'setting_mail', 'setting_authentication', 'setting_components'].some(allowed),
       children: [
         { isVisibleInMenu: allowed('setting_tenant'), text: t('menu.tenant'), path: '/setting/tenant', component: Home },
         { isVisibleInMenu: allowed('setting_application'), text: t('menu.application'), path: '/setting/application', component: Home },
         { isVisibleInMenu: allowed('setting_notification'), text: t('menu.notification'), path: '/setting/notification', component: Home },
         { isVisibleInMenu: allowed('setting_mail'), text: t('menu.mail'), path: '/setting/mail', component: Home },
+        { isVisibleInMenu: allowed('setting_components'), text: '组件参数', path: '/setting/components', component: Home },
         { isVisibleInMenu: allowed('setting_authentication'), text: t('menu.authentication'), path: '/setting/authentication', component: Home },
       ]
     },

@@ -1,0 +1,23 @@
+{
+  "before": {
+    "count": 20,
+    "met": 14,
+    "average_hours": 13.0,
+    "approval_overdue": 8,
+    "implementation_overdue": 4,
+    "verification_overdue": 6
+  },
+  "after": {
+    "count": 20,
+    "met": 20,
+    "average_hours": 10.3,
+    "approval_overdue": 0,
+    "implementation_overdue": 4,
+    "verification_overdue": 0
+  },
+  "hold_example": {
+    "raw_hours": 72.0,
+    "service_hours_before_hold": 8,
+    "effective_service_hours": 6.0
+  }
+}

@@ -92,3 +92,18 @@ class WorkflowDraftTests(TestCase):
     def test_invalid_payload_is_rejected(self):
         for body in [{}, {'revision':True, 'content_json':'{}'}, {'revision':0,'content_json':'[]'}, {'revision':0,'content_json':'{"basicInfo":{}}'}]:
             self.assertEqual(self.request('put', body, draft_id=self.draft_id)[0], 400)
+
+    def test_import_requires_current_tenant_active_administrators(self):
+        from apps.account.models import Role, UserRole
+        self.data['importedWorkflow'] = True
+        role = Role.objects.create(tenant_id=self.tenant, kind='ticket')
+        menu = Role.objects.create(tenant_id=self.tenant, kind='menu')
+        inactive = User.objects.create(tenant_id=self.tenant, email='disabled@example.invalid', is_active=False)
+        foreign = User.objects.create(tenant_id=uuid.uuid4(), email='foreign@example.invalid')
+        for info in [{}, {'adminIdList':[str(foreign.id)]}, {'adminIdList':[str(inactive.id)]},
+                     {'adminRoleIdList':[str(menu.id)]}, {'adminRoleIdList':[str(role.id)]}]:
+            self.data['advancedSchema']['permissionInfo'] = info
+            self.assertEqual(self.save()[1]['code'], -1)
+            self.assertFalse(Draft.objects.exists())
+        UserRole.objects.create(tenant_id=self.tenant, user=self.user, role=role)
+        self.assertEqual(self.save()[1]['code'], 0)

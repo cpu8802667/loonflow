@@ -75,7 +75,7 @@ class TicketFieldService(BaseService):
             return "datetime_value"
         elif field_type == "time":
             return "time_value"
-        elif field_type in ["richtext", "textarea", "file", "sensitive"]:
+        elif field_type in ["richtext", "textarea", "file", "image", "sensitive"]:
             return "rich_text_value"
 
     @classmethod
@@ -314,7 +314,7 @@ class TicketFieldService(BaseService):
                 continue
             if ticket_custom_field.field_type in ("text", "select", "cascade", "user", "department"):
                 result_dict[ticket_custom_field.field_key] = ticket_custom_field.common_value
-            elif ticket_custom_field.field_type == "file":
+            elif ticket_custom_field.field_type in ("file", "image"):
                 source_vaule = ticket_custom_field.rich_text_value
                 source_value_list = json.loads(source_vaule)
                 new_value_list = []
@@ -356,6 +356,7 @@ class TicketFieldService(BaseService):
         result_dict = {}
         ticket_obj = TicketRecord.objects.get(id=ticket_id, tenant_id=tenant_id)
         result_dict['title'] = ticket_obj.title
+        result_dict['sn'] = ticket_obj.sn
         result_dict['act_state'] = ticket_obj.act_state
         result_dict['parent_ticket_id'] = ticket_obj.parent_ticket_id
         result_dict['parent_ticket_node_id'] = ticket_obj.parent_ticket_node_id
@@ -432,7 +433,7 @@ class TicketFieldService(BaseService):
             return ticket_custom_field_obj.json_value or {'rows': []}
         if ticket_custom_field_obj.field_type in ("text", "select", "cascade", "user"):
             result_dict[ticket_custom_field_obj.field_key] = ticket_custom_field_obj.common_value
-        elif ticket_custom_field_obj.field_type == "file":
+        elif ticket_custom_field_obj.field_type in ("file", "image"):
             result_dict[ticket_custom_field_obj.field_key] = ticket_custom_field_obj.rich_text_value
         elif ticket_custom_field_obj.field_type == "number":
             result_dict[ticket_custom_field_obj.field_key] = ticket_custom_field_obj.number_value
@@ -476,12 +477,17 @@ class TicketFieldService(BaseService):
         ticket_custom_field_queryset = TicketCustomField.objects.filter(ticket_id=ticket_id, tenant_id=tenant_id).all()
         exist_field_key_list = [ticket_custom_field.field_key for ticket_custom_field in ticket_custom_field_queryset]
         for field_key in field_info_dict.keys():
-            if field_key == 'title' or field_key not in field_key_type_dict:
+            if field_key in ('title', 'sn') or field_key not in field_key_type_dict:
                 continue
             if field_key_type_dict.get(field_key) == 'externaldata':
                 continue
             raw_value = field_info_dict.get(field_key)
             field_type = field_key_type_dict.get(field_key)
+            if field_type == 'file' and isinstance(raw_value, str):
+                try:
+                    raw_value = json.loads(raw_value) if raw_value else []
+                except ValueError:
+                    raise CustomCommonException('附件字段格式无效')
             if field_type == 'sensitive':
                 if isinstance(raw_value, dict) and set(raw_value) in ({'sensitive_set'}, {'sensitiveSet'}):
                     if not draft and field_key in required_fields and not TicketCustomField.objects.filter(
@@ -509,7 +515,21 @@ class TicketFieldService(BaseService):
                 if not draft:
                     table = resolve_external(table, field_props[field_key], cls.json_safe_ticket_fields(source_fields), cls.fetch_external_data_source_value, field_key)
                 store_value = table
+            elif field_type == 'image':
+                from service.manage.component_policy import validate_values
+                previous = next((item.rich_text_value for item in ticket_custom_field_queryset if item.field_key == field_key), None)
+                raw_value = validate_values(tenant_id, ticket_id, raw_value, 'image', existing=previous, props=field_props[field_key])
+                if not draft and field_key in required_fields and not raw_value:
+                    raise CustomCommonException('请上传“{}”'.format(field_names[field_key]))
+                store_value = json.dumps(raw_value, ensure_ascii=False)
             elif field_type == 'file' and isinstance(raw_value, list):
+                from service.manage.component_policy import rules
+                previous = next((item.rich_text_value for item in ticket_custom_field_queryset if item.field_key == field_key), None)
+                old = json.loads(previous) if previous else []
+                old_paths = {item.get('file_path', '').split('?')[0] for item in old if isinstance(item, dict)}
+                limit = min(rules(tenant_id)['attachment']['max_files'], field_props[field_key].get('max_files') or 50)
+                if len(raw_value) > limit and (len(raw_value) > len(old) or any(item.get('file_path', '').split('?')[0] not in old_paths for item in raw_value)):
+                    raise CustomCommonException('附件数量超过系统设置的限制')
                 # remove token and timestamp from file_path
                 new_value = []
                 for item in raw_value:

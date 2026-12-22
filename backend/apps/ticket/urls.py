@@ -23,8 +23,26 @@ from apps.ticket.views import (
 )
 
 from apps.ticket.child_views import TicketChildTasksView
+from apps.ticket.search_views import TicketSearchFieldsView
+from apps.ticket.autofill_views import TicketAutofillView
+from apps.ticket.timing_views import TicketTimingView, TicketFillView
+from apps.ticket.sla_views import TicketSLAView, SLADashboardView
+
+from apps.ticket.analysis_views import AnalysisView, AnalysisReportsView, ImprovementsView
+
+from apps.ticket.export_view import TicketExportView
 
 urlpatterns = [
+    path('/export', TicketExportView.as_view()),
+    path('/analysis', AnalysisView.as_view()),
+    path('/analysis/reports', AnalysisReportsView.as_view()),
+    path('/analysis/improvements', ImprovementsView.as_view()),
+    path('/sla_dashboard', SLADashboardView.as_view()),
+    path('/<uuid:ticket_id>/sla', TicketSLAView.as_view()),
+    path('/fill_session', TicketFillView.as_view()),
+    path('/<uuid:ticket_id>/timing', TicketTimingView.as_view()),
+    path('/autofill', TicketAutofillView.as_view()),
+    path('/search_fields', TicketSearchFieldsView.as_view()),
     path('/<uuid:ticket_id>/child_tasks', TicketChildTasksView.as_view()),
     path('', TicketListView.as_view()),
     path('/batch_close', TicketBatchCloseView.as_view()),

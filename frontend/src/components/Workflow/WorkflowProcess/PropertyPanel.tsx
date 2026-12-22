@@ -37,6 +37,7 @@ import { IFormSchema } from '../../../types/workflow';
 import ConditionExpressionEditor from './ConditionExpressionEditor';
 import GatewayBranches from './GatewayBranches';
 import ChildTicketConfig from './ChildTicketConfig';
+import TimingFields from './TimingFields';
 
 interface PropertyPanelProps {
     element: Node | Edge | null;
@@ -660,6 +661,7 @@ class externalAssigneeView(View):
                         fullWidth
                     />
 
+                    <TimingFields properties={properties} onChange={handlePropertyChange} />
                     {properties.type === 'normal' && properties.assigneeType === 'childticket' && <><Typography variant="subtitle2" color="primary">高级节点 · 子工单</Typography><ChildTicketConfig properties={properties} schema={formSchema} onChange={updateProperties} /></>}
                     {properties.type === 'normal' && properties.assigneeType !== 'childticket' && (
                         <>
@@ -807,8 +809,8 @@ class externalAssigneeView(View):
                                                 onChange={(e) => handleFieldPermissionChange(toCamelCase(child.componentKey), e.target.value)}
                                             >
                                                 <FormControlLabel translate="no" className="notranslate" value="readonly" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.readonly')} />
-                                                <FormControlLabel translate="no" className="notranslate" value="optional" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.optional')} />
-                                                <FormControlLabel translate="no" className="notranslate" value="required" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.required')} />
+                                                <FormControlLabel disabled={child.type === 'sn'} translate="no" className="notranslate" value="optional" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.optional')} />
+                                                <FormControlLabel disabled={child.type === 'sn'} translate="no" className="notranslate" value="required" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.required')} />
                                                 <FormControlLabel translate="no" className="notranslate" value="hidden" control={<Radio />} label={t('workflow.propertyPanelLabel.fieldPermissionOptions.hidden')} />
                                             </RadioGroup>
                                         </Box>)
@@ -836,4 +838,4 @@ class externalAssigneeView(View):
     );
 };
 
-export default PropertyPanel; 
+export default PropertyPanel;

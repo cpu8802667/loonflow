@@ -1,4 +1,8 @@
+from .analytics_models import AnalysisReport, Improvement, ImprovementEvent
 import datetime, time
+from .timing_models import (TimingRule, TicketTimingEvent, TicketNodeVisit, TicketAssignmentSpan,
+    TicketVisitMetric, TicketDailyMetric, TicketFillSession, TimingJob)
+from .sla_models import SLAService, TicketSLA, TicketSLAMetric, TicketHold, SLARefreshLease
 from django.db import models
 from apps.loon_base_model import BaseCommonModel
 from django.utils.translation import gettext_lazy as _
@@ -20,11 +24,21 @@ class Record(BaseCommonModel):
     ]
 
     title = models.CharField(_("title"), max_length=500, blank=True, default="", help_text="ticket's title")
+    sn = models.CharField(max_length=32, unique=True, editable=False)
     workflow = models.ForeignKey(WorkflowRecord, db_constraint=False, on_delete=models.DO_NOTHING, related_name="ticket_workflow")
     workflow_version = models.ForeignKey(WorkflowVersion, db_constraint=False, on_delete=models.DO_NOTHING, null=True, blank=True, related_name="ticket_workflow_version")
     parent_ticket = models.ForeignKey("self", db_constraint=False, on_delete=models.DO_NOTHING, related_name="ticket_parent_ticket", null=True, blank=True)
     parent_ticket_node = models.ForeignKey(WorkflowNode, db_constraint=False, on_delete=models.DO_NOTHING, related_name="ticket_parent_ticket_node", null=True, blank=True)
     act_state = models.CharField("act state", choices=ACT_STATE_CHOICE)
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.sn:
+            from django.db import transaction
+            from service.ticket.ticket_sn import allocate_sn
+            with transaction.atomic():
+                self.sn = allocate_sn(self.tenant_id, self.workflow_id, self.workflow_version_id)
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
+
     def get_dict(self):
         base_result_dict = super().get_dict()
         from service.workflow.workflow_base_service import workflow_base_service_ins
@@ -35,6 +49,15 @@ class Record(BaseCommonModel):
             description = workflow_info.get('description'),
         )
         return base_result_dict
+
+
+class SnSequence(models.Model):
+    prefix = models.CharField(max_length=20)
+    day = models.DateField()
+    last_value = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['prefix', 'day'], name='unique_ticket_sn_sequence')]
 
 
 class Node(BaseCommonModel):
@@ -104,6 +127,8 @@ class FlowHistory(BaseCommonModel):
         ('consult', 'consult'), # 加签
         ('consult_submit', 'consult_submit'), # 加签完成
         ('accept', 'accept'),
+        ('suspend', 'suspend'),
+        ('resume', 'resume'),
         ('comment', 'comment'),
         ('delete', 'delete'),
         ('force_close', 'force_close'),
@@ -149,6 +174,7 @@ class CustomField(BaseCommonModel):
         ('cascade', 'cascade'),
         ('user', 'user'),
         ('file', 'file'),
+        ('image', 'image'),
         ('richtext', 'richtext'),
         ('externaldata', 'externaldata'),
     ]
@@ -163,6 +189,9 @@ class CustomField(BaseCommonModel):
     time_value = models.TimeField('time_value', null=True)
     rich_text_value = models.TextField('rich_text_value', null=True)  # for richtext
     json_value = models.JSONField('json_value', null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['tenant_id', 'field_key', 'field_type', 'ticket'], name='ticket_custom_search')]
 
 
 class User(BaseCommonModel):

@@ -55,3 +55,16 @@ test('basic routes need no menu grant and superadmin keeps system access', () =>
   expect(permissionForPath('/workflow/id')).toBe('workflow_manage');
   expect(hasMenuPermission({ type: 'admin' }, 'setting_mail')).toBe(true);
 });
+
+test('service pages share a top-level directory with independently granted children', () => {
+  mockUser = { type: 'normal', permissionsLoaded: true, menuPermissions: ['setting_statistics'] };
+  render(<Menu />);
+  expect(screen.getByText('服务目录')).toBeTruthy();
+  expect(screen.getByText('统计任务')).toBeTruthy();
+  expect(screen.queryByText('服务标准')).toBeNull();
+  expect(screen.queryByText('计时日报')).toBeNull();
+  expect(screen.queryByText('menu.setting')).toBeNull();
+  expect(permissionForPath('/service/catalog')).toBe('setting_sla');
+  expect(permissionForPath('/service/timing')).toBe('setting_statistics');
+  expect(permissionForPath('/service/statistics')).toBe('ticket_statistics');
+});

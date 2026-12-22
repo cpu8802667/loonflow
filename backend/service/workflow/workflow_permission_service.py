@@ -12,8 +12,34 @@ from service.util.archive_service import archive_service_ins
 
 class WorkflowPermissionService(BaseService):
 
+    @staticmethod
+    def validate_import_admins(tenant, info):
+        if not isinstance(info, dict):
+            raise CustomCommonException('管理员配置格式无效')
+        def ids(key):
+            raw = info.get(key, [])
+            if not isinstance(raw, list):
+                raise CustomCommonException('管理员配置必须为列表')
+            try:
+                return {UUID(str(item)) for item in raw}
+            except ValueError:
+                raise CustomCommonException('管理员标识无效，请重新选择')
+        users, roles = ids('admin_id_list'), ids('admin_role_id_list')
+        if not users and not roles:
+            raise CustomCommonException('请至少指定一名目标环境管理员或一个管理员角色')
+        if User.objects.filter(tenant_id=tenant, id__in=users, is_active=True).count() != len(users):
+            raise CustomCommonException('管理员不存在、已停用或不属于当前租户，请重新选择')
+        valid_roles = Role.objects.filter(tenant_id=tenant, id__in=roles, kind='ticket')
+        if valid_roles.count() != len(roles):
+            raise CustomCommonException('请选择当前租户有效的工单角色，不能使用菜单角色')
+        members = UserRole.objects.filter(tenant_id=tenant, role_id__in=roles, user__tenant_id=tenant,
+                                          user__is_active=True).values_list('role_id', flat=True)
+        if roles - set(members):
+            raise CustomCommonException('所选管理员角色中存在没有启用成员的角色，请补充成员或重新选择')
+
     PERMISSION_FIELDS = {
         'admin_id_list': ('admin', 'user'),
+        'admin_role_id_list': ('admin', 'role'),
         'dispatcher_id_list': ('dispatcher', 'user'),
         'dispatcher_role_id_list': ('dispatcher', 'role'),
         'viewer_id_list': ('view', 'user'),
@@ -64,15 +90,14 @@ class WorkflowPermissionService(BaseService):
         return authorized_app_id_list
 
     @classmethod
-    def get_user_permission_workflow_id_list(cls, user_id: str) -> list:
+    def get_user_permission_workflow_id_list(cls, tenant_id, user_id: str) -> list:
         """
         get user permission workflow id list
         :param user_id:
         :return:
         """
-        permission_queryset = WorkflowPermission.objects.filter(permission="admin", target_type="user", target=user_id, version__type='default')
-        result = [permission.id for permission in permission_queryset]
-        return result
+        return cls.permission_grants(tenant_id, user_id, 'admin').filter(
+            version__type='default').values_list('workflow_id', flat=True)
 
     @classmethod
     def app_workflow_permission_check(cls, tenant_id: str, workflow_id: str, version_id: str, app_name: str) -> bool:

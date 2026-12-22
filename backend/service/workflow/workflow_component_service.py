@@ -21,6 +21,12 @@ class WorkflowComponentService(BaseService):
     def validate_inline_tables(components):
         from service.ticket.inline_table_service import validate_columns
         for component in components:
+            if component.get('type') == 'sn':
+                if component.get('component_key') != 'sn':
+                    from service.exception.custom_common_exception import CustomCommonException
+                    raise CustomCommonException('SN组件的字段标识必须为sn')
+                component.setdefault('props', {}).pop('value', None)
+                component['props'].pop('default_value', None)
             if component.get('type') == 'sensitive':
                 # Workflow drafts and definitions must never contain sensitive initial values.
                 component.setdefault('props', {}).pop('value', None)

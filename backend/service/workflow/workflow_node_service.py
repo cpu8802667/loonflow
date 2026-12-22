@@ -41,6 +41,8 @@ class WorkflowNodeService(BaseService):
         """
         # since we need get each record's id,  have to insert record one by one
         cls.validate_ticket_roles(tenant_id, node_info_list)
+        from service.ticket.timing_rules import validate_nodes
+        validate_nodes(tenant_id, node_info_list)
         exist_field_key_list = []
         for component_info in component_info_list:
             if component_info.get("type") == 'row':
@@ -54,7 +56,7 @@ class WorkflowNodeService(BaseService):
             new_props_field_permissions = {}
             for key, value in source_props_field_permissions.items():
                 if key in exist_field_key_list:
-                    new_props_field_permissions[key] = value
+                    new_props_field_permissions[key] = 'readonly' if key == 'sn' and value != 'hidden' else value
             node_info["props"]["field_permissions"] = new_props_field_permissions
 
             new_node_info = {
@@ -219,7 +221,7 @@ class WorkflowNodeService(BaseService):
             new_props_field_permissions = {}
             for key, value in source_props_field_permissions.items():
                 if key in exist_field_key_list:
-                    new_props_field_permissions[key] = value
+                    new_props_field_permissions[key] = 'readonly' if key == 'sn' and value != 'hidden' else value
             node_info["props"]["field_permissions"] = new_props_field_permissions
 
             if node_info.get("id").startswith('temp_'):

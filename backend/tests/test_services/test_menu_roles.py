@@ -144,3 +144,52 @@ class MenuRoleTests(TestCase):
         self.ticket_role.refresh_from_db(); self.assertEqual(self.ticket_role.kind, 'ticket')
         self.assertIn('ticket_view', permissions(self.tenant.id, self.user.id))
         self.assertIn('workflow_manage', permissions(self.tenant.id, legacy.id))
+
+    def test_export_grant_is_independent_and_scoped(self):
+        from apps.ticket.export_view import TicketExportView
+        self.assertNotEqual(self.request(TicketExportView)['code'], 0)
+        self.grant_menu('ticket_export')
+        self.assertEqual(self.request(TicketExportView,'post',{'preview':True})['data']['count'],0)
+        TicketUser.objects.create(tenant_id=self.tenant.id,ticket=self.ticket,user=self.user,as_creator=True)
+        self.assertEqual(self.request(TicketExportView,'post',{'preview':True})['data']['count'],1)
+
+    def test_export_columns_csv_and_sensitive_exclusion(self):
+        import csv, io
+        from apps.ticket.export_view import TicketExportView
+        from apps.workflow.models import Component
+        from apps.ticket.models import CustomField
+        for kind in ['select','sensitive']:
+            Component.objects.create(tenant_id=self.tenant.id,workflow=self.workflow,version=self.version,
+                parent_component=None,component_key=kind,component_name=kind,type=kind,order_id=1,props={'options':[{'key':'a','label':'A label'}]},layout={})
+            CustomField.objects.create(tenant_id=self.tenant.id,ticket=self.ticket,field_key=kind,field_type=kind,common_value='a')
+        Ticket.objects.filter(id=self.ticket.id).update(title='=1+1')
+        result=self.request(TicketExportView,'post',{'preview':True},user=self.admin)['data']
+        self.assertEqual(len(result['fields']),1)
+        key=result['fields'][0]['id']
+        self.assertNotEqual(self.request(TicketExportView,'post',{'custom':[key.replace('select','sensitive')]},user=self.admin)['code'],0)
+        req=self.factory.post('/',json.dumps({'basic':['title'],'custom':[key]}),content_type='application/json',
+            HTTP_TENANTID=str(self.tenant.id),HTTP_USERID=str(self.admin.id),HTTP_APPNAME='loonflow')
+        response=TicketExportView.as_view()(req)
+        rows=list(csv.reader(io.StringIO(response.content.decode('utf-8-sig'))))
+        self.assertEqual(rows[1],["'=1+1",'A label'])
+
+    def test_import_never_replaces_an_existing_version(self):
+        from service.workflow.workflow_base_service import WorkflowBaseService
+        with self.assertRaisesRegex(CustomCommonException,'导入新版不能覆盖'):
+            WorkflowBaseService.update_workflow(self.admin.id,self.tenant.id,self.workflow.id,
+                {'import_as_new_version':True,'advanced_schema':{'permission_info':{'admin_id_list':[str(self.admin.id)]}},'basic_info':{'name':'Imported','version':'v1'}})
+        self.assertEqual(BasicInfo.objects.get(workflow=self.workflow).name,'Test')
+
+    def test_import_admin_role_is_dynamic_and_does_not_grant_menu(self):
+        info = {'admin_role_id_list':[str(self.ticket_role.id)]}
+        membership = UserRole.objects.create(tenant_id=self.tenant.id,user=self.user,role=self.ticket_role)
+        service = workflow_permission_service_ins
+        service.validate_import_admins(self.tenant.id, info)
+        service.add_workflow_permission(self.tenant.id,self.workflow.id,self.version.id,self.admin.id,info)
+        self.assertEqual(service.get_workflow_fd_permission(self.tenant.id,self.workflow.id,self.version.id)['admin_role_id_list'],info['admin_role_id_list'])
+        self.assertNotIn('workflow_manage',permissions(self.tenant.id,self.user.id))
+        self.assertTrue(service.permission_grants(self.tenant.id,self.user.id,'admin').exists())
+        membership.delete()
+        self.assertFalse(service.permission_grants(self.tenant.id,self.user.id,'admin').exists())
+        with self.assertRaises(CustomCommonException):
+            service.validate_import_admins(self.tenant.id,info)

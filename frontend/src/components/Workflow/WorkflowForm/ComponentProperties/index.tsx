@@ -120,7 +120,7 @@ function ComponentProperties({ component, onUpdate, formSchema, selectedInlineCo
         formSchema.componentInfoList.forEach((component) => {
             if (component.type === 'row' && 'children' in component) {
                 component.children.forEach((childComponent) => {
-                    if (childComponent.componentKey !== 'title')
+                    if (!['title', 'sn'].includes(childComponent.componentKey))
                         fields.push({
                             key: childComponent.componentKey,
                             label: childComponent.componentName
@@ -256,7 +256,7 @@ function ComponentProperties({ component, onUpdate, formSchema, selectedInlineCo
                 fullWidth
                 size="small"
                 required
-                disabled={['title', 'creator_info', 'created_at', 'ticket_nodes', 'act_state', 'workflow_info', 'current_assignee_infos'].includes(component.type)}
+                disabled={['sn', 'title', 'creator_info', 'created_at', 'ticket_nodes', 'act_state', 'workflow_info', 'current_assignee_infos'].includes(component.type)}
                 error={!((component as IWorkflowComponent).componentName || '').trim()}
                 helperText={!((component as IWorkflowComponent).componentName || '').trim() ? t('workflow.componentProperties.fieldNameHelperText') : ''}
             />
@@ -266,7 +266,7 @@ function ComponentProperties({ component, onUpdate, formSchema, selectedInlineCo
                 value={(component as IWorkflowComponent).description || ''}
                 onChange={(e) => handleChange('description', e.target.value)}
                 fullWidth
-                disabled={['title', 'creator_info', 'created_at', 'ticket_nodes', 'act_state', 'workflow_info', 'current_assignee_infos'].includes(component.type)}
+                disabled={['sn', 'title', 'creator_info', 'created_at', 'ticket_nodes', 'act_state', 'workflow_info', 'current_assignee_infos'].includes(component.type)}
                 size="small"
                 multiline
                 rows={2}
@@ -595,7 +595,7 @@ function ComponentProperties({ component, onUpdate, formSchema, selectedInlineCo
                                 { optionKey: option.key, showFieldKeys: event.target.value }
                             ])}>
                             {formFields(formSchema).filter(field => field.componentKey !== component.componentKey &&
-                                !['title', 'creator_info', 'created_at', 'ticket_node_infos', 'act_state', 'workflow_info', 'current_assignee_infos'].includes(field.type))
+                                !['sn', 'title', 'creator_info', 'created_at', 'ticket_node_infos', 'act_state', 'workflow_info', 'current_assignee_infos'].includes(field.type))
                                 .map(field => <MenuItem key={field.componentKey} value={field.componentKey}>{field.componentName}</MenuItem>)}
                         </TextField>}
                         </Box>

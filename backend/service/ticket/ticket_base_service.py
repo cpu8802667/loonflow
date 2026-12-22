@@ -151,6 +151,8 @@ class TicketBaseService(BaseService):
             fields = _migrate_draft_files_in_fields(ticket_id, fields,
                 os.path.join(settings.LOONFLOW_DATA_DIR, str(tenant_id), 'ticket_uploads'))
         ticket_field_service_ins.update_ticket_fields(tenant_id, ticket_id, operator_id, workflow_id, version_id, fields, draft=True)
+        from service.ticket.timing import bind_fill
+        bind_fill(tenant_id, operator_id, ticket_id, data.get('fill_session_id'))
         return str(ticket_id)
 
     @classmethod
@@ -196,6 +198,8 @@ class TicketBaseService(BaseService):
         app_workflow_id_list = workflow_permission_service_ins.get_workflow_id_list_by_permission('api', 'app', app_name)
         app_workflow_id_list = [str(value) for value in app_workflow_id_list]
         if not app_workflow_id_list:
+            if kwargs.get('return_queryset'):
+                return TicketRecord.objects.none()
             return dict(ticket_result_restful_list=[], paginator_info=dict(per_page=per_page, page=page, total=0))
          
         if creator_id:
@@ -213,7 +217,9 @@ class TicketBaseService(BaseService):
 
 
         if search_value:
-            query_params &= Q(title__contains=search_value)
+            query_params &= Q(title__icontains=search_value) | Q(sn__icontains=search_value)
+        if kwargs.get('sn'):
+            query_params &= Q(sn=kwargs['sn'])
         if create_start:
             query_params &= Q(created_at__gte=parse_datetime_filter_param(create_start))
         if create_end:
@@ -237,6 +243,11 @@ class TicketBaseService(BaseService):
         else:
             final_workflow_id_list = app_workflow_id_list
 
+        if kwargs.get('custom_filters'):
+            from service.ticket.ticket_search import build_filters
+            if not workflow_ids or ',' in workflow_ids:
+                raise CustomCommonException('请先选择一个工作流，再使用表单字段筛选')
+            query_params &= build_filters(tenant_id, user_id, workflow_ids, kwargs['custom_filters'])
         workflow_count_query = query_params & Q(workflow_id__in=app_workflow_id_list)
         query_params &= Q(workflow_id__in=final_workflow_id_list)
         workflow_counts = []
@@ -251,7 +262,7 @@ class TicketBaseService(BaseService):
             ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
         elif category == 'duty':
             duty_query_expression = Q(ticket_user__as_assignee=True, ticket_user__user_id=user_id)
-            workflow_counts = list(TicketRecord.objects.filter(workflow_count_query & duty_query_expression)
+            workflow_counts = [] if kwargs.get('return_queryset') else list(TicketRecord.objects.filter(workflow_count_query & duty_query_expression)
                 .order_by().values('workflow_id').annotate(pending_count=Count('id', distinct=True)))
             from apps.workflow.models import BasicInfo
             names = dict(BasicInfo.objects.filter(tenant_id=tenant_id, workflow_id__in=[item['workflow_id'] for item in workflow_counts])
@@ -292,6 +303,8 @@ class TicketBaseService(BaseService):
             # ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
             ticket_objects = TicketRecord.objects.filter(query_params).order_by(order_by_str).distinct()
 
+        if kwargs.get('return_queryset'):
+            return ticket_objects
         paginator = Paginator(ticket_objects, per_page)
 
         try:
@@ -310,7 +323,7 @@ class TicketBaseService(BaseService):
                 ticket_result_restful_list.append(ticket_obj.get_dict())
             except Exception:
                 # 兜底：至少返回基础字段，避免序列化失败
-                ticket_result_restful_list.append(dict(id=str(getattr(ticket_obj, 'id', '')), title=getattr(ticket_obj, 'title', ''), act_state=getattr(ticket_obj, 'act_state', '')))
+                ticket_result_restful_list.append(dict(id=str(getattr(ticket_obj, 'id', '')), sn=ticket_obj.sn, title=getattr(ticket_obj, 'title', ''), act_state=getattr(ticket_obj, 'act_state', '')))
 
         if category in ('view', 'intervene'):
             from apps.account.models import User as AccountUser
@@ -484,6 +497,7 @@ class TicketBaseService(BaseService):
                 next_node_result = next_node_record.get_dict()
                 next_node_result['node_id'] = next_node_record.node_id
                 next_node_result['parallel_node_id'] = next_node_record.parallel_node_id
+                next_node_result['timing_keep_visit'] = True
                 next_ticket_node_result_list.append(next_node_result)
             else:
                 next_node_result = dict()
@@ -535,6 +549,8 @@ class TicketBaseService(BaseService):
             parent_task.save()
         from service.ticket.child_tickets import schedule
         schedule(tenant_id, ticket_id)
+        from service.ticket.timing import bind_fill
+        bind_fill(tenant_id, operator_id, ticket_id, request_data_dict.get('fill_session_id'), submitted=True)
         return str(ticket_id)
 
 
@@ -606,6 +622,7 @@ class TicketBaseService(BaseService):
                                 next_assignee_list.append(key)
                         current_node_dict['assignee'] = ','.join(next_assignee_list)
                         current_node_dict['assignee_list'] = next_assignee_list
+                        current_node_dict['timing_keep_visit'] = True
                         result_node_list.append(current_node_dict)
                 return result_node_list
         
@@ -966,6 +983,9 @@ class TicketBaseService(BaseService):
         )
         from service.ticket.inline_table_service import strip_inline_secrets
         strip_inline_secrets(new_component_result_list)
+        workflow_metadata['sn'] = ticket_obj.sn
+        from service.ticket.timing import can_record_fill
+        workflow_metadata['can_record_fill'] = can_record_fill(ticket_obj, operator_id)
         return new_component_result_list, workflow_metadata
                 
     @classmethod
@@ -1223,8 +1243,10 @@ class TicketBaseService(BaseService):
         :return:
         """
         action_type = request_data_dict.get('action_type')
+        ticket_record = TicketRecord.objects.select_for_update().get(tenant_id=tenant_id, id=ticket_id)
+        from service.ticket.sla import require_resumed
+        require_resumed(tenant_id, ticket_id, action_type, request_data_dict.get('action_props', {}).get('node_id'))
         
-        ticket_record = ticket_base_service_ins.get_ticket_by_id(tenant_id, ticket_id)
         workflow_id = ticket_record.workflow_id
         workflow_version_id = ticket_record.workflow_version_id
 
@@ -1241,6 +1263,12 @@ class TicketBaseService(BaseService):
             cls.handle_ticket_admin_action(tenant_id, ticket_id, operator_id, request_data_dict)
         from service.ticket.child_tickets import schedule
         schedule(tenant_id, ticket_id)
+        from service.ticket.timing import sync
+        sync(tenant_id, ticket_id, action_type)
+        if request_data_dict.get('fill_session_id'):
+            from service.ticket.timing import bind_fill
+            bind_fill(tenant_id, operator_id, ticket_id, request_data_dict['fill_session_id'],
+                submitted=not TicketNode.objects.filter(tenant_id=tenant_id, ticket_id=ticket_id, is_active=True, node__type='start').exists())
         return True
 
         
@@ -1523,7 +1551,7 @@ class TicketBaseService(BaseService):
             in_parallel=False
 
         )]
-        ticket_node_service_ins.update_ticket_node_record(tenant_id, operator_id, node_info_list)
+        ticket_node_service_ins.update_ticket_node_record(tenant_id, operator_id, node_info_list, timing_reason='force_closed')
         ticket_user_service_ins.update_ticket_user_by_all_next_node_result(tenant_id, ticket_id, operator_id, [], node_info_list)
         ticket_record.act_state = "force_closed"
         ticket_record.save()
@@ -1824,6 +1852,7 @@ class TicketBaseService(BaseService):
                 next_node_result = next_node_record.get_dict()
                 next_node_result['node_id'] = next_node_record.node_id
                 next_node_result['parallel_node_id'] = next_node_record.parallel_node_id
+                next_node_result['timing_keep_visit'] = True
                 if next_node_record.assignee_type == 'users':
                     next_node_result['target_assignee_list'] = next_node_record.assignee.split(',')
 
@@ -1837,6 +1866,7 @@ class TicketBaseService(BaseService):
                 next_node_result['parallel_node_id'] = next_node.get("parallel_node_id")
                 next_node_result['is_active'] = True
                 next_node_result['in_add_node'] = False
+                next_node_result['timing_keep_visit'] = next_node.get('timing_keep_visit', False)
                 next_node_result['add_node_target'] = ""
                 next_node_result['hook_state'] = ""
                 if next_node.get("assignee_type", "") == "users":

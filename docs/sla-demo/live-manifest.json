@@ -1,0 +1,45 @@
+{
+  "marker": "sla_demo_v1",
+  "tickets": 43,
+  "business_nodes": 0,
+  "enabled_demo_workflows": 0,
+  "reports": [
+    {
+      "id": "4c0f6dfe-140b-4b32-9fbb-fcb36cfe0009",
+      "name": "演示·服务总体",
+      "samples": 37,
+      "groups": 4
+    },
+    {
+      "id": "1010a7ca-e311-42eb-ac74-8fc778e4d64e",
+      "name": "演示·虚机阶段对比",
+      "samples": 6,
+      "groups": 3
+    },
+    {
+      "id": "cf899113-1686-4183-93c4-17ddba8af451",
+      "name": "演示·验证超时下钻",
+      "samples": 1,
+      "groups": 1
+    },
+    {
+      "id": "ab385661-b97e-4e81-b6cd-13fe64f93059",
+      "name": "演示·工作日历耗时",
+      "samples": 12,
+      "groups": 3
+    },
+    {
+      "id": "75ce38e2-9ce8-4e91-aa20-ce6eee9b296b",
+      "name": "演示·挂起与积压",
+      "samples": 6,
+      "groups": 3
+    }
+  ],
+  "improvements": [
+    {
+      "id": "4dc4221a-159a-42d6-a2af-4bfc711be884",
+      "name": "演示·缩短虚机验证等待",
+      "state": "act"
+    }
+  ]
+}

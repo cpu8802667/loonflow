@@ -3,6 +3,7 @@ import logging
 import os
 import traceback
 import uuid
+import re
 from django.conf import settings
 from django.http import FileResponse, Http404
 from schema import Schema, And, Or, Use, Optional
@@ -22,6 +23,8 @@ class TicketListView(BaseView):
     get_schema = Schema({
         'category': And(str, Or('all', 'duty', 'owner', 'relation', 'worked', 'intervene', 'view')),
         Optional('search_value'): str,
+        Optional('sn'): str,
+        Optional('custom_filters'): str,
         Optional('username'): str,
         Optional('create_start'): str,
         Optional('create_end'): str,
@@ -39,8 +42,12 @@ class TicketListView(BaseView):
     })
 
     post_schema = Schema({
-        'workflow_id': str,
-        'action_id': str,
+        Optional('workflow_id'): str,
+        Optional('action_id'): str,
+        Optional('workflow_version'): str,
+        Optional('save_draft'): bool,
+        Optional('ticket_id'): str,
+        Optional('fill_session_id'): str,
         Optional('child_task_key'): str,
         Optional('child_batch_id'): str,
         Optional('parent_ticket_id'): str,
@@ -81,7 +88,8 @@ class TicketListView(BaseView):
         app_name = request.META.get('HTTP_APPNAME')
 
         # Default list window: last three years (use aware local time for consistent filtering with USE_TZ)
-        if not(create_start or create_end):
+        exact_sn_search = request_data.get('sn') or re.fullmatch(r'[A-Za-z0-9_-]{1,20}\d{12}', search_value)
+        if not(create_start or create_end or exact_sn_search or search_value or request_data.get('custom_filters')):
             from datetime import timedelta
             from django.utils import timezone
             now_local = timezone.localtime(timezone.now())
@@ -94,7 +102,7 @@ class TicketListView(BaseView):
                 tenant_id, search_value, user_id, creator_id, create_start, create_end,
                 workflow_ids, node_ids, ticket_ids, category, reverse,
                 per_page, page, app_name, act_state=request_data.get('act_state', ''), act_state_id=act_state_id, from_admin=from_admin,
-                parent_ticket_id=parent_ticket_id, parent_ticket_node_id=parent_ticket_node_id)
+                parent_ticket_id=parent_ticket_id, parent_ticket_node_id=parent_ticket_node_id, sn=request_data.get('sn', ''), custom_filters=request_data.get('custom_filters', ''))
             paginator_info = result.get('paginator_info')
             data = dict(ticket_list=result.get('ticket_result_restful_list'), per_page=paginator_info.get('per_page'),
                         page=paginator_info.get('page'), total=paginator_info.get('total'))
@@ -483,6 +491,11 @@ class TicketDraftFileUploadView(BaseView):
             return api_response(-1, "no file in request", '')
 
         uploaded = request.FILES['file']
+        try:
+            from service.manage.component_policy import validate_upload
+            validate_upload(tenant_id, uploaded, request.POST.get('kind', 'attachment'))
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), '')
         ext = os.path.splitext(uploaded.name)[1] or ''
         if ext and not ext.startswith('.'):
             ext = '.' + ext
@@ -598,6 +611,11 @@ class TicketFileUploadView(BaseView):
             return api_response(-1, "no file in request", '')
 
         uploaded = request.FILES['file']
+        try:
+            from service.manage.component_policy import validate_upload
+            validate_upload(tenant_id, uploaded, request.POST.get('kind', 'attachment'))
+        except CustomCommonException as exc:
+            return api_response(-1, str(exc), '')
         ext = os.path.splitext(uploaded.name)[1] or ''
         if ext and not ext.startswith('.'):
             ext = '.' + ext

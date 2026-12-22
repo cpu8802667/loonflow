@@ -8,6 +8,7 @@ import TimeField from './TimeField';
 import DateField from './DateField';
 import DateTimeField from './DateTimeField';
 import FileField from './FileField';
+import ImageField from './ImageField';
 import RichTextField from './RichTextField';
 import UserField from './UserField';
 import DepartmentField from './DepartmentField';
@@ -30,6 +31,7 @@ export { default as TimeField } from './TimeField';
 export { default as DateField } from './DateField';
 export { default as DateTimeField } from './DateTimeField';
 export { default as FileField } from './FileField';
+export { default as ImageField } from './ImageField';
 export { default as RichTextField } from './RichTextField';
 export { default as UserField } from './UserField';
 export { default as DepartmentField } from './DepartmentField';
@@ -56,6 +58,7 @@ export const fieldComponentMap = {
     date: DateField,
     datetime: DateTimeField,
     file: FileField,
+    image: ImageField,
     richtext: RichTextField,
     richText: RichTextField,
     user: UserField,
@@ -73,4 +76,4 @@ export const fieldComponentMap = {
 // 获取字段组件的函数
 export const getFieldComponent = (fieldType: string) => {
     return fieldComponentMap[fieldType as keyof typeof fieldComponentMap] || TextField;
-}; 
+};

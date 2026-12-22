@@ -22,6 +22,9 @@ import { getTicketDetailActions, getTicketDetailAdminActions, getTicketDetailFor
 import { getTicketCreationActions, getTicketCreationForm } from "../../../services/workflow";
 import { IFormSchema, IWorkflowAction, IWorkflowComponent, IWorkflowComponentRow } from "../../../types/workflow";
 import FormFields from './FormFields';
+import HistoryAutofill, { FillField } from './HistoryAutofill';
+import useFillSession from './useFillSession';
+import SLAPanel from './SLAPanel';
 import ForceEditForm from './ForceEditForm';
 import getButtonProps from './getButtonProps';
 import TicketProgress from './TicketProgress';
@@ -70,6 +73,10 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
   console.log("ticketdetail")
 
   const [formSchema, setFormSchema] = useState<IFormSchema>();
+  const filling = !!workflowId || formSchema?.workflowMetadata?.canRecordFill === true;
+  const fillSession = useFillSession(formSchema?.workflowMetadata?.id, formSchema?.workflowMetadata?.versionId, filling, ticketId);
+  const [beforeAutofill, setBeforeAutofill] = useState<{ schema: IFormSchema; fields: Record<string, any> } | null>(null);
+  useEffect(() => { setBeforeAutofill(null); }, [workflowId, workflowVersionName, ticketId]);
 
   const handleDialogClose = () => {
     setOpenCommentDialog(false);
@@ -87,6 +94,8 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
     const res = await getTicketCreationForm(workflowId!, workflowVersionName);
     if (res.code === 0) {
       setFormSchema(res.data.formSchema);
+      setFields({});
+      setBeforeAutofill(null);
     } else {
       showMessage(res.msg, 'error');
     }
@@ -192,6 +201,26 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
     }
   }
 
+  const applyHistory = (incoming: FillField[], overwrite: boolean) => {
+    if (!formSchema) return;
+    const currentFields = fields || {};
+    const nextFields: Record<string, any> = {};
+    const editable = formFields(formSchema);
+    for (const item of incoming) {
+      const target = editable.find(field => field.componentKey === item.key);
+      if (!target || !['required', 'optional'].includes(target.componentPermission || '')) continue;
+      const current = Object.prototype.hasOwnProperty.call(currentFields, item.key) ? currentFields[item.key] : target.props?.value ?? target.props?.defaultValue;
+      if (overwrite || current === null || current === undefined || current === '' || (Array.isArray(current) && !current.length)) nextFields[item.key] = item.value;
+    }
+    setBeforeAutofill({ schema: formSchema, fields: currentFields });
+    setFields({ ...currentFields, ...nextFields });
+    setFormSchema({ ...formSchema, componentInfoList: formSchema.componentInfoList.map(row => row.type !== 'row' ? row : {
+      ...row, children: (row as IWorkflowComponentRow).children.map(field => Object.prototype.hasOwnProperty.call(nextFields, field.componentKey)
+        ? { ...field, props: { ...field.props, value: nextFields[field.componentKey] } } : field)
+    }) });
+    showMessage(`已代填 ${Object.keys(nextFields).length} 个字段，请核对后提交`, 'success');
+  };
+
   const handleActionClick = async (action: IWorkflowAction) => {
     const visible = visibleFieldKeys(formSchema);
     const defaults = Object.fromEntries(formFields(formSchema).map(field => [field.componentKey, field.props?.value ?? field.props?.defaultValue]));
@@ -222,7 +251,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
             if (value !== undefined) draftFields[field.componentKey] = value;
           });
         });
-        const res = await saveTicketDraft({ workflowId, workflowVersion: workflowVersionName, ticketId, fields: { ...draftFields, ...fields } });
+        const res = await saveTicketDraft({ workflowId, workflowVersion: workflowVersionName, ticketId, fillSessionId: fillSession.current, fields: { ...draftFields, ...fields } });
         if (res.code === 0) { showMessage('草稿已保存，可在“我的申请”继续填写', 'success'); onTicketHandledChange?.(res.data.ticketId, 'save_draft'); }
         else showMessage(res.msg, 'error');
       } catch { showMessage('草稿保存失败，请重试', 'error'); }
@@ -245,7 +274,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
       }
       else {
         const res = await handleTicket({
-          ticketId: ticketId, actionType: action.type, actionId: action.id, fields: visibleFields, actionProps: {
+          ticketId: ticketId, fillSessionId: fillSession.current, actionType: action.type, actionId: action.id, fields: visibleFields, actionProps: {
             comment: '',
             nodeId: actionBaseNodeId,
           }
@@ -264,7 +293,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
     } else {
       // new ticket
       console.log('no ticketId')
-      const res = await newTicket({ workflowId: workflowId!, actionId: action.id, fields: visibleFields, workflowVersion: workflowVersionName })
+      const res = await newTicket({ workflowId: workflowId!, actionId: action.id, fields: visibleFields, workflowVersion: workflowVersionName, fillSessionId: fillSession.current })
       if (res.code === 0) {
         showMessage(res.msg, 'success')
         if (onTicketHandledChange) {
@@ -323,6 +352,7 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
         {ticketId ? <TicketProgress ticketId={ticketId} refreshToken={refreshToken} />
           : <TicketProgress initialSteps={formSchema?.workflowMetadata?.creationSteps} />}
       </Box>
+      {ticketId && <SLAPanel ticketId={ticketId} refreshToken={`${refreshToken}:${editRefresh}`} onChanged={() => setEditRefresh(value => value + 1)} />}
       <Paper
         sx={{
           flex: 1,
@@ -337,7 +367,9 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
       >
         <Typography variant="subtitle1" fontWeight={600} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, pb: 2, mb: 2, borderBottom: '1px solid', borderColor: '#e5e9ef' }}>
 
-          表单详情
+          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>表单详情
+            {formSchema?.workflowMetadata?.sn && <Typography component="span" variant="body2" sx={{ fontFamily: 'monospace', color: 'primary.main', userSelect: 'all' }}>SN：{formSchema.workflowMetadata.sn}</Typography>}
+          </Box>
           <Button variant="text" onClick={() => setOpenWorkflowDiagram(true)}>
             {formSchema?.workflowMetadata?.ticketDetailTitle
               ?? (formSchema?.workflowMetadata?.name && formSchema?.workflowMetadata?.versionName
@@ -345,6 +377,10 @@ function TicketDetail({ workflowId, workflowVersionName, ticketId, onTicketHandl
                 : formSchema?.workflowMetadata?.name)}
           </Button>
         </Typography>
+        {workflowId && !ticketId && formSchema?.workflowMetadata?.versionId && <Box sx={{ display: 'flex', gap: 1, mb: 2, alignItems: 'center' }}>
+          <HistoryAutofill key={`${workflowId}:${formSchema.workflowMetadata.versionId}`} workflowId={workflowId} versionId={formSchema.workflowMetadata.versionId} onApply={applyHistory} />
+          {beforeAutofill && <Button size="small" onClick={() => { setFormSchema(beforeAutofill.schema); setFields(beforeAutofill.fields); setBeforeAutofill(null); }}>撤销代填</Button>}
+        </Box>}
         <FormFields schema={formSchema} ticketId={ticketId} onChange={updateFormValue} />
         <Box sx={{ mt: 2.5, pt: 2.5, borderTop: '1px solid', borderColor: '#e5e9ef' }}>
           {[false, true].map(auxiliary => {

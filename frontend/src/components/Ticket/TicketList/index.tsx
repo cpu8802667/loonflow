@@ -1,5 +1,6 @@
 import RemoteUserPicker from '../../commonComponents/RemoteUserPicker';
 import FlowOverview from './FlowOverview';
+import FieldSearch from './FieldSearch';
 import { ISimpleWorkflowEntity } from '@/types/workflow';
 import { Alert, Button, CardContent, CardHeader, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField } from '@mui/material';
 import Autocomplete from '@mui/material/Autocomplete';
@@ -16,7 +17,7 @@ import { formatDate } from '../../../utils/dateFormat';
 
 
 
-import { ITicketListResEntity } from '@/types/ticket';
+import { ITicketListResEntity, TicketFieldFilter } from '@/types/ticket';
 import Grid from '@mui/material/Grid2';
 import MuiLink from '@mui/material/Link';
 
@@ -51,13 +52,17 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
   const [total, setTotal] = useState(0)
   const [searchValue, setSearchValue] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
+  const [fieldFilters, setFieldFilters] = useState<TicketFieldFilter[]>([]);
+  const [appliedFieldFilters, setAppliedFieldFilters] = useState<TicketFieldFilter[]>([]);
+  const fieldFiltersKey = JSON.stringify(appliedFieldFilters);
   const [createDateStart, setCreateDateStart] = useState<string>('');
   const [createDateEnd, setCreateDateEnd] = useState<string>('');
   const [showDateStart, setShowDateStart] = useState<boolean>(false);
   const [showDateEnd, setShowDateEnd] = useState<boolean>(false);
 
   const [selectedUser, setSelectedUser] = useState<IOption | null>(null);
-  useEffect(() => setSelectedTickets([]), [category, page, perPage, actState, selectedUser?.value, workflowValue?.id, appliedSearch, createDateStart, createDateEnd]);
+  useEffect(() => setSelectedTickets([]), [category, page, perPage, actState, selectedUser?.value, workflowValue?.id, appliedSearch, createDateStart, createDateEnd, fieldFiltersKey]);
+  useEffect(() => { setFieldFilters([]); setAppliedFieldFilters([]); }, [category]);
 
 
 
@@ -82,7 +87,8 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
         const res = await getSimpleWorkflowList('', 1, 10000);
         if (res.code === 0) {
           console.log('res.data.wokflow_info_listres.data.wokflow_info_list:', res)
-          setWorkflowList(res.data.workflowInfoList);
+          // Simple workflow rows use BasicInfo IDs; ticket APIs require workflow IDs.
+          setWorkflowList(res.data.workflowInfoList.map(workflow => ({ ...workflow, id: workflow.workflowId })));
         } else {
           showMessage(res.msg, 'error');
         }
@@ -97,13 +103,14 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
   const fetchTicketList = useCallback(async (searchValue: string = appliedSearch) => {
     const request = ++listRequest.current;
     try {
-      const res = await getTicketList({ category, page, perPage, searchValue, actState, creatorId: selectedUser?.value, createDateStart, createDateEnd, workflowId: workflowValue?.id });
+      const res = await getTicketList({ category, page, perPage, searchValue, actState, creatorId: selectedUser?.value, createDateStart, createDateEnd, workflowId: workflowValue?.id, customFilters: JSON.parse(fieldFiltersKey) });
       if (request !== listRequest.current) return;
       if (res.code === 0) {
         setTicketList(res.data.ticketList);
         setTotal(res.data.total);
         setWorkflowCounts(category === 'duty' ? res.data.workflowCounts || [] : []);
       } else {
+        setTicketList([]); setTotal(0);
         showMessage(res.msg, 'error');
       }
     } catch (error: any) {
@@ -111,7 +118,7 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
       showMessage(error.message, 'error');
       console.log(error);
     }
-  }, [category, page, perPage, actState, appliedSearch, selectedUser?.value, createDateStart, createDateEnd, workflowValue?.id, showMessage]);
+  }, [category, page, perPage, actState, appliedSearch, selectedUser?.value, createDateStart, createDateEnd, workflowValue?.id, showMessage, fieldFiltersKey]);
   const workflowOptions = category === 'duty' ? [...workflowList,
     ...workflowCounts.filter(item => !workflowList.some(workflow => workflow.id === item.workflowId)).map(item => ({
       id: item.workflowId, workflowId: item.workflowId, name: item.name, description: ''
@@ -133,8 +140,8 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
   };
 
   const handleTicketSearch = async () => {
-    if (page === 0 && appliedSearch === searchValue) await fetchTicketList(searchValue);
-    else { setPage(0); setAppliedSearch(searchValue); }
+    if (page === 0 && appliedSearch === searchValue && fieldFiltersKey === JSON.stringify(fieldFilters)) await fetchTicketList(searchValue);
+    else { setPage(0); setAppliedSearch(searchValue); setAppliedFieldFilters(fieldFilters); }
   }
 
   const closeSelected = async () => {
@@ -165,7 +172,7 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
             : '显示已授权干预的流程工单。默认查看处理中工单；已结束工单仅可查询记录。'}</Alert>}
           <Grid container spacing={1} justifyContent="left" alignItems="center">
             <Grid size={{ xs: 12, sm: 6, md: 2 }}>
-              <TextField fullWidth label={t('ticket.keyword')} size="small" value={searchValue} onChange={(e) => setSearchValue(e.target.value)} />
+              <TextField fullWidth label={t('ticket.keyword')} placeholder="标题 / SN，支持任意片段" size="small" value={searchValue} onChange={(e) => setSearchValue(e.target.value)} />
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 2 }}>
               <RemoteUserPicker label={t('ticket.creator')} multiple={false}
@@ -255,13 +262,13 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
             <Grid size={{ xs: 12, sm: 6, md: 2 }}>
               <Autocomplete
                 value={workflowValue}
-                onChange={(event, newValue) => { setWorkflowValue(newValue); setPage(0); }}
+                onChange={(event, newValue) => { setWorkflowValue(newValue); setPage(0); setFieldFilters([]); setAppliedFieldFilters([]); }}
                 getOptionLabel={(option) => category === 'duty' ? `${option.name}（${workflowCounts.find(item => item.workflowId === option.id)?.pendingCount || 0}）` : option.name}
                 isOptionEqualToValue={(option, selected) => option.id === selected.id}
                 disablePortal
                 options={workflowOptions}
                 sx={{ marginLeft: 0, marginRight: 0 }}
-                renderInput={(params) => <TextField {...params} label={t('ticket.ticketType')} size="small" />}
+                renderInput={(params) => <TextField {...params} label="工作流" size="small" />}
               />
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 2 }}>
@@ -269,6 +276,8 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
             </Grid>
 
           </Grid>
+          <FieldSearch key={`${category}:${workflowValue?.id || ''}`} workflowId={workflowValue?.id} category={category} value={fieldFilters} onChange={setFieldFilters} onApply={handleTicketSearch}
+            onClear={() => { setFieldFilters([]); setAppliedFieldFilters([]); setPage(0); }} />
           {oversight && <TextField select size="small" label="工单状态" value={actState}
             onChange={event => { setActState(event.target.value); setPage(0); }} sx={{ minWidth: 150, mt: 2 }}>
             <MenuItem value="">全部状态</MenuItem>
@@ -287,6 +296,7 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
                     onChange={(_, checked) => setSelectedTickets(checked ? selectableIds : [])} /></TableCell>}
                   {/* <TableCell>Id</TableCell> */}
                   <TableCell>{t('ticket.ticketTitle')}</TableCell>
+                  <TableCell>工单编号 SN</TableCell>
                   <TableCell>{t('ticket.ticketType')}</TableCell>
                   <TableCell>{t('ticket.approveState')}</TableCell>
                   <TableCell>{t('ticket.ticketCreator')}</TableCell>
@@ -303,6 +313,7 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
                       onChange={(_, checked) => setSelectedTickets(ids => checked ? [...ids, String(ticket.id)] : ids.filter(id => id !== String(ticket.id)))} /></TableCell>}
                     {/* <TableCell>{ticket.id}</TableCell> */}
                     <TableCell>{ticket.title}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap', fontFamily: 'monospace' }}>{ticket.sn || '—'}</TableCell>
                     <TableCell>{ticket.workflowInfo.name}</TableCell>
                     <TableCell><Chip size="small" label={stateLabels[ticket.actState] || ticket.actState}
                       color={ticket.actState === 'finished' ? 'success' : ['on-going', 'on_going'].includes(ticket.actState) ? 'primary' : 'default'} /></TableCell>
@@ -321,7 +332,7 @@ function TicketList({ category, refreshToken }: { category: string; refreshToken
                     </TableCell>
                   </TableRow>
                 )) : null}
-                {!ticketList.length && <TableRow><TableCell colSpan={category === 'intervene' ? 10 : oversight ? 9 : 6} align="center" sx={{ py: 5 }}>
+                {!ticketList.length && <TableRow><TableCell colSpan={category === 'intervene' ? 11 : oversight ? 10 : 7} align="center" sx={{ py: 5 }}>
                   {oversight ? '暂无符合条件的工单，请检查筛选条件或流程权限配置' : '暂无工单'}
                 </TableCell></TableRow>}
               </TableBody>

@@ -93,7 +93,7 @@ export interface IWorkflowComponent {
   value?: any,
   description: string,
   type: 'text' | 'textarea' | 'number' | 'select' | 'radio' | 'checkbox' | 'time' | 'date' | 'datetime' | 'user' | 'department' |
-  'file' | 'link' | 'richtext' | 'richText' | 'externaldata' | 'sensitive' | 'inline_table' | 'creator_info' | 'created_at' | 'act_state' | 'workflow_info' |
+  'file' | 'image' | 'sn' | 'link' | 'richtext' | 'richText' | 'externaldata' | 'sensitive' | 'inline_table' | 'creator_info' | 'created_at' | 'act_state' | 'workflow_info' |
   'current_assignee_infos' | 'title' | 'ticket_node_infos',
   layout: ILayout,
   label: ILabel,
@@ -166,6 +166,8 @@ export interface IWorkflowHook {
 }
 
 export interface IWorkflowMetadata {
+  canRecordFill?: boolean;
+  sn?: string;
   creationSteps?: import('./ticket').ITicketProgressStep[];
   id: string,
   name: string,
@@ -191,6 +193,7 @@ export interface IAdvancedSchema {
 }
 export interface IpermissionInfo {
   adminIdList: string[],
+  adminRoleIdList?: string[],
   dispatcherIdList: string[],
   viewerIdList: string[],
   dispatcherRoleIdList?: string[],
@@ -204,6 +207,9 @@ export interface ICustomizationInfo {
 }
 
 export interface IBasicInfo {
+  ticketCategoryId?: string,
+  ticketCategoryName?: string,
+  snPrefix?: string,
   id: string,
   name: string,
   description: string,
@@ -225,6 +231,7 @@ export const createEmptyWorkflowFullDefinition = (): IWorkflowFullDefinition => 
       name: '',
       description: '',
       version: '',
+      snPrefix: 'SR-',
       tenantId: ''
     },
     formSchema: {
@@ -245,6 +252,7 @@ export const createEmptyWorkflowFullDefinition = (): IWorkflowFullDefinition => 
       },
       permissionInfo: {
         adminIdList: [],
+        adminRoleIdList: [],
         dispatcherIdList: [],
         viewerIdList: [],
         dispatcherRoleIdList: [],

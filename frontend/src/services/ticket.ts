@@ -46,6 +46,7 @@ export const getTicketList = async (params: ITicketListQueryParam): Promise<ITic
         'act_state': params.actState,
         'parent_ticket_id': params.parentTicketId,
         'search_value': params.searchValue,
+        'custom_filters': params.customFilters?.length ? JSON.stringify(params.customFilters.map((rule: any) => ({ field_id: rule.fieldId, operator: rule.operator, value: rule.value }))) : undefined,
         'create_start': params.createDateStart,
         'create_end': params.createDateEnd,
         'workflow_ids': params.workflowId,
@@ -81,7 +82,7 @@ export const getTicketDetailAdminActions = async (ticketId: string): Promise<ITi
 
 export const handleTicket = async (params: IHandleTicketReqParam): Promise<IHandleTicketRes | IApiErrResponse> => {
   const response = await apiClient.post(`/api/v1.0/tickets/${params.ticketId}/handle`,
-    { action_type: params.actionType, action_id: params.actionId, fields: params.fields, action_props: params.actionProps });
+      { action_type: params.actionType, action_id: params.actionId, fields: params.fields, action_props: params.actionProps, fill_session_id: params.fillSessionId });
   return response.data;
 };
 
@@ -95,16 +96,18 @@ export const getTicketCurrentNodeInfos = async (ticketId: string): Promise<ITick
   return response.data;
 };
 
-export const uploadTicketFile = async (ticketId: string, file: File) => {
+export const uploadTicketFile = async (ticketId: string, file: File, kind = 'attachment') => {
   const formData = new FormData();
   formData.append('file', file);
+  formData.append('kind', kind);
   const response = await apiClient.post(`/api/v1.0/tickets/${ticketId}/files`, formData);
   return response.data;
 };
 
-export const uploadDraftFile = async (file: File) => {
+export const uploadDraftFile = async (file: File, kind = 'attachment') => {
   const formData = new FormData();
   formData.append('file', file);
+  formData.append('kind', kind);
   const response = await apiClient.post('/api/v1.0/tickets/draft/files', formData);
   return response.data;
 };
@@ -249,7 +252,7 @@ export const getTicketProgress = async (ticketId: string): Promise<import('../ty
   return response.data;
 };
 
-export const saveTicketDraft = async (params: { workflowId?: string; workflowVersion?: string; ticketId?: string; fields: any }): Promise<INewTicketRes | IApiErrResponse> => {
+export const saveTicketDraft = async (params: { workflowId?: string; workflowVersion?: string; ticketId?: string; fillSessionId?: string; fields: any }): Promise<INewTicketRes | IApiErrResponse> => {
   const response = await apiClient.post('/api/v1.0/tickets', { ...params, saveDraft: true });
   return response.data;
 };

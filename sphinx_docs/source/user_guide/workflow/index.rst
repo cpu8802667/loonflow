@@ -12,3 +12,4 @@
    sensitive_field
    branch_conditions
    child_tickets
+   ticket_sn
