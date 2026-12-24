@@ -1,3 +1,4 @@
+import IdentitySources from './IdentitySources';
 import { Add as AddIcon, Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
 import {
   Box,
@@ -95,6 +96,7 @@ const AuthenticationList: React.FC = () => {
 
   return (
     <Box sx={{ p: 3 }}>
+      <IdentitySources />
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 3 }}>
         <Typography variant="h5">{t('setting.authentication.title')}</Typography>
         <Button variant="contained" startIcon={<AddIcon />} onClick={handleAdd}>

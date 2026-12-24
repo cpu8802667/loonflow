@@ -14,6 +14,7 @@ const apiClient = axios.create({
 const PUBLIC_URLS = [
   '/api/v1.0/accounts/public/',
   '/api/v1.0/login',
+  '/api/v1.0/manage/auth/external',
   '/api/v1.0/manage/auth/login',
   '/api/v1.0/manage/auth/wecom/auth',
   '/api/v1.0/manage/auth/wecom/callback',

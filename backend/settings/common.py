@@ -141,3 +141,7 @@ EMAIL_TIMEOUT = 15
 
 # Explicit opt-in for real notification test messages. Preview never calls providers.
 NOTIFICATION_LIVE_TEST_ENABLED = os.getenv('NOTIFICATION_LIVE_TEST_ENABLED', 'false').lower() == 'true'
+
+OIDC_ALLOWED_HOSTS = os.getenv('OIDC_ALLOWED_HOSTS', '').split(',')
+SSO_PUBLIC_ORIGIN = os.getenv('SSO_PUBLIC_ORIGIN', '').rstrip('/')
+SSO_ALLOWED_HOSTS = os.getenv('SSO_ALLOWED_HOSTS', '').split(',')

@@ -159,7 +159,7 @@ def cancel(tenant, user, actor):
     transaction.on_commit(lambda: invalidate(tenant, user))
 
 
-def transfer(tenant, user, revision, actor):
+def transfer(tenant, user, revision, actor, *, successor=None):
     from apps.ticket.models import Record, Node, User as TicketUser
     # Lock each ticket before touching assignments, using the same order as approvals.
     ticket_ids = sorted({str(node.ticket_id) for node in eligible_nodes(tenant, user)}, key=str)
@@ -167,22 +167,28 @@ def transfer(tenant, user, revision, actor):
     for ticket_id in ticket_ids:
         with transaction.atomic():
             Record.objects.select_for_update().get(tenant_id=tenant, id=ticket_id)
-            row = LeaveTakeover.objects.filter(tenant_id=tenant, user_id=user, revision=revision, enabled=True, starts_at__lte=timezone.now(), ends_at__gt=timezone.now(), transfer_existing=True).first()
-            if not row or not User.objects.filter(tenant_id=tenant, id=row.delegate_id, is_active=True).exists():
-                continue
-            target = str(row.delegate_id)
+            if successor:
+                target = str(successor)
+            else:
+                row = LeaveTakeover.objects.filter(tenant_id=tenant, user_id=user, revision=revision, enabled=True, starts_at__lte=timezone.now(), ends_at__gt=timezone.now(), transfer_existing=True).first()
+                if not row or not User.objects.filter(tenant_id=tenant, id=row.delegate_id, is_active=True).exists():
+                    continue
+                target = str(row.delegate_id)
             for node in eligible_nodes(tenant, user).filter(ticket_id=ticket_id).select_related('node'):
                 if node.node.type not in ('normal', 'start') or (node.node.type == 'start' and node.ticket.act_state != 'in_draft'):
                     continue
                 ids = (node.assignee or '').split(',')
                 if str(user) not in ids or (node.all_assignee_result or {}).get(str(user)):
                     continue
+                if successor and (target in ids or target in (node.all_assignee_result or {})):
+                    continue
                 node.assignee = ','.join(dict.fromkeys(target if uid == str(user) else uid for uid in ids))
                 results = dict(node.all_assignee_result or {})
                 if str(user) in results:
                     value = results.pop(str(user)); results[target] = results.get(target) or value
                 node.all_assignee_result = results
-                node.label = {**(node.label or {}), 'leave_origins': {**(node.label or {}).get('leave_origins', {}), str(user): target}}
+                origin = 'handover_origins' if successor else 'leave_origins'
+                node.label = {**(node.label or {}), origin: {**(node.label or {}).get(origin, {}), str(user): target}}
                 node.save()
                 # Recompute memberships from all active nodes, preserving parallel duties.
                 assignments = {}
@@ -197,7 +203,7 @@ def transfer(tenant, user, revision, actor):
                 def notify(node_id=str(node.node_id), tid=ticket_id):
                     from tasks import flow_notification_task
                     flow_notification_task.apply_async(args=[str(tenant), tid, node_id], queue='loonflow')
-                transaction.on_commit(notify)
+                transaction.on_commit(notify, robust=True)
     if moved:
-        LeaveTakeoverAudit.objects.create(tenant_id=tenant, user_id=user, creator_id=actor, operation='transfer', details={'revision': str(revision), 'assignments': moved})
+        LeaveTakeoverAudit.objects.create(tenant_id=tenant, user_id=user, creator_id=actor, operation='departure' if successor else 'transfer', details={'revision': str(revision), 'assignments': moved, 'recipient': str(target)})
     return len(moved)

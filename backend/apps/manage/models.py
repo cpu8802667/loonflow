@@ -1,3 +1,4 @@
+import uuid
 from django.db import models
 from apps.loon_base_model import BaseCommonModel
 
@@ -59,3 +60,34 @@ class MicrosoftOidcAuthConfig(BaseCommonModel):
     client_secret = models.CharField("client_secret", max_length=500, null=False, default="", help_text="Application Secret")
     redirect_uri = models.CharField("redirect_uri", max_length=500, null=False, default="", help_text="Redirect URI")
     azure_tenant_id = models.CharField("azure_tenant_id", max_length=200, null=False, default="", help_text="Directory (tenant) ID")
+
+
+class IdentitySource(BaseCommonModel):
+    name = models.CharField(max_length=80)
+    kind = models.CharField(max_length=12)
+    config = models.JSONField(default=dict)
+    credential = models.TextField(default='')
+    enabled = models.BooleanField(default=False)
+    scheduled = models.BooleanField(default=False)
+    position = models.IntegerField(default=0)
+    revision = models.UUIDField(default=uuid.uuid4)
+    checkpoint = models.JSONField(default=dict)
+
+
+class IdentityLink(models.Model):
+    source = models.ForeignKey(IdentitySource, on_delete=models.PROTECT)
+    subject = models.CharField(max_length=512)
+    user = models.ForeignKey('account.User', on_delete=models.PROTECT)
+    profile = models.JSONField(default=dict)
+    missing = models.PositiveIntegerField(default=0)
+    blocked = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = [('source', 'subject'), ('source', 'user')]
+
+
+class DirectoryRun(models.Model):
+    source = models.ForeignKey(IdentitySource, on_delete=models.PROTECT)
+    started = models.DateTimeField(auto_now_add=True)
+    finished = models.DateTimeField(null=True)
+    result = models.JSONField(default=dict)

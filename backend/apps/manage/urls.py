@@ -14,7 +14,12 @@ from apps.manage.auth_views import (
     AuthMicrosoftOidcCallbackView,
 )
 
+from .identity_views import Sources, ExternalLogin, enterprise_callback
+
 urlpatterns = [
+    path("/auth/enterprise", enterprise_callback),
+    path("/identity_sources", Sources.as_view()),
+    path("/auth/external", ExternalLogin.as_view()),
     path('/sla/services', SLAServiceView.as_view()),
     path('/timing', TimingSettingsView.as_view()),
     path('/timing/report', TimingReportView.as_view()),

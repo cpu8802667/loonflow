@@ -224,6 +224,8 @@ class AccountUserService(BaseService):
         :return:
         """
         user_obj = cls.get_user_by_email(email)
+        if not user_obj.is_active:
+            raise ValueError('账号已停用')
         user_info = user_obj.get_dict()
         user_info.pop('last_login')
         user_info.pop('created_at')

@@ -244,11 +244,8 @@ class AuthMicrosoftOidcAuthView(BaseView):
         tenant_id = request.META.get('HTTP_TENANTID', '00000000-0000-0000-0000-000000000001')
 
         try:
-            flag, result = auth_service_ins.get_microsoft_oidc_auth_url(tenant_id)
-            if flag:
-                return api_response(0, "", result)
-            else:
-                return api_response(-1, result.get('msg', 'Failed to get auth config'), {})
+            from service.manage.federation import begin
+            return begin(auth_service_ins.microsoft_settings(tenant_id), {'tenant': str(tenant_id)})
         except Exception as e:
             logger.error(traceback.format_exc())
             return api_response(-1, "Internal Server Error", {})
@@ -272,7 +269,15 @@ class AuthMicrosoftOidcCallbackView(BaseView):
             return HttpResponseRedirect(f"/signIn?error=" + quote("Authorization code missing"))
 
         try:
-            flag, result = auth_service_ins.microsoft_oidc_callback(tenant_id, code)
+            from service.manage.federation import consume
+            binding, nonce, verifier = consume(request)
+            tenant_id = binding['tenant']
+            if 'source' in binding:
+                from .identity_views import finish_oidc
+                result = finish_oidc(binding, code, nonce, verifier)
+                flag = True
+            else:
+                flag, result = auth_service_ins.microsoft_oidc_callback(tenant_id, code, nonce, verifier)
 
             if self._wants_json(request):
                 if flag:

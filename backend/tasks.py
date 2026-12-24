@@ -213,3 +213,19 @@ def child_ticket_task(tenant_id, ticket_id):
     from service.ticket.child_tickets import reconcile
     reconcile(tenant_id, ticket_id)
     return True
+
+@app.task(name='directory.sync', time_limit=1700, autoretry_for=(ConnectionError, TimeoutError),
+          retry_backoff=30, retry_kwargs={'max_retries': 2})
+def directory_sync(pk, revision, manual=False):
+    from service.manage.identities import sync
+    sync(pk, revision, manual)
+
+
+@app.task(name='directory.schedule')
+def directory_schedule():
+    import time
+    from apps.manage.models import IdentitySource
+    for source in IdentitySource.objects.filter(scheduled=True).filter(kind__in=['ad','ldap']):
+        if time.time() - source.checkpoint.get('last', 0) < 60 * int(source.config.get('minutes', 30)):
+            continue
+        directory_sync.apply_async(args=[str(source.pk), str(source.revision)], queue='loonflow_auth_sync')

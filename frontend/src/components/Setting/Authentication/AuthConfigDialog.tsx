@@ -100,7 +100,7 @@ const AuthConfigDialog: React.FC<AuthConfigDialogProps> = ({ open, type, config,
 
   const handleSubmit = async () => {
     if (!currentType) return;
-    if (!formData.clientId || !formData.clientSecret || !formData.redirectUri) {
+    if (!formData.clientId || (!config && !formData.clientSecret) || !formData.redirectUri) {
       showMessage(t('setting.authentication.pleaseFillRequiredFields'), 'warning');
       return;
     }
@@ -196,7 +196,8 @@ const AuthConfigDialog: React.FC<AuthConfigDialogProps> = ({ open, type, config,
                 value={formData.clientSecret}
                 onChange={(e) => handleChange('clientSecret', e.target.value)}
                 type="password"
-                required
+                helperText={config ? "留空保留原密钥" : undefined}
+                required={!config}
               />
             </Grid>
 

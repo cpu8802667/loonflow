@@ -110,34 +110,11 @@ class AuthService:
             ),
         }
 
-    def get_microsoft_oidc_auth_url(self, tenant_id: str) -> Tuple[bool, Dict]:
-        """
-        获取 Microsoft OIDC 授权地址配置，前端拿到后直接跳转到该 URL 进行登录。
-        """
-        config = self.get_auth_config_by_type(tenant_id, "microsoft_oidc")
-        if not config or not isinstance(config, MicrosoftOidcAuthConfig):
-            return False, {"msg": "Microsoft OIDC config not found or disabled"}
-
-        if not config.azure_tenant_id:
-            return False, {"msg": "Microsoft OIDC config missing azure_tenant_id"}
-
-        # 按照 Microsoft identity platform v2.0 的标准授权地址拼装
-        authorize_url = (
-            f"https://login.microsoftonline.com/{config.azure_tenant_id}/oauth2/v2.0/authorize"
-            f"?client_id={config.client_id}"
-            f"&response_type=code"
-            f"&redirect_uri={quote_plus(config.redirect_uri)}"
-            f"&response_mode=query"
-            f"&scope={quote_plus('openid profile email offline_access https://graph.microsoft.com/user.read')}"
-            f"&state=ms_oidc_login"
-        )
-
-        return True, {
-            "client_id": config.client_id,
-            "redirect_uri": config.redirect_uri,
-            "azure_tenant_id": config.azure_tenant_id,
-            "auth_url": authorize_url,
-        }
+    def microsoft_settings(self, tenant_id):
+        config = self.get_auth_config_by_type(tenant_id, 'microsoft_oidc')
+        return dict(client=config.client_id, redirect=config.redirect_uri,
+                    issuer=f'https://login.microsoftonline.com/{config.azure_tenant_id}/v2.0',
+                    scope='openid profile email https://graph.microsoft.com/user.read')
 
     def wecom_callback(self, tenant_id: str, code: str) -> Tuple[bool, Dict]:
         config = self.get_auth_config_by_type(tenant_id, "wecom")
@@ -189,38 +166,12 @@ class AuthService:
             logger.error(f"Wecom OAuth callback failed: {str(e)}")
             return False, {"msg": f"OAuth callback failed: {str(e)}"}
 
-    def microsoft_oidc_callback(self, tenant_id: str, code: str) -> Tuple[bool, Dict]:
-        """
-        Microsoft OIDC 回调处理：
-        1. 用 code 换取 access_token
-        2. 使用 access_token 调 Microsoft Graph 获取用户信息
-        3. 根据邮箱在本系统中匹配用户并签发 JWT
-        """
-        config = self.get_auth_config_by_type(tenant_id, "microsoft_oidc")
-        if not config or not isinstance(config, MicrosoftOidcAuthConfig):
-            return False, {"msg": "Microsoft OIDC config not found or disabled"}
-
+    def microsoft_oidc_callback(self, tenant_id, code, nonce, verifier):
+        from .federation import exchange
+        config = self.get_auth_config_by_type(tenant_id, 'microsoft_oidc')
         try:
-            secret = _safe_decrypt(config.client_secret)
-            token_url = f"https://login.microsoftonline.com/{config.azure_tenant_id}/oauth2/v2.0/token"
-            # 按 OAuth2.0 标准使用 application/x-www-form-urlencoded 方式换 token
-            data = {
-                "client_id": config.client_id,
-                "client_secret": secret,
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": config.redirect_uri,
-                "scope": "openid profile email offline_access https://graph.microsoft.com/user.read",
-            }
-            token_response = requests.post(token_url, data=data, timeout=10)
-            token_data = token_response.json()
-
-            if "error" in token_data:
-                logger.error(f"Failed to get Microsoft OIDC token: {token_data}")
-                return False, {
-                    "msg": f"Failed to get token: {token_data.get('error_description') or token_data.get('error')}"
-                }
-
+            claims, token_data = exchange(self.microsoft_settings(tenant_id), _safe_decrypt(config.client_secret),
+                                          code, nonce, verifier)
             access_token = token_data.get("access_token")
             if not access_token:
                 return False, {"msg": "No access_token in Microsoft OIDC token response"}
@@ -366,7 +317,7 @@ class AuthService:
         base.save()
         if client_id is not None:
             ext.client_id = client_id
-        if client_secret is not None:
+        if client_secret:
             ext.client_secret = encrypt_service_ins.encrypt(client_secret)
         if redirect_uri is not None:
             ext.redirect_uri = redirect_uri
@@ -425,7 +376,7 @@ class AuthService:
             "description": base.description,
             "created_at": base.created_at.strftime("%Y-%m-%d %H:%M:%S"),
             "client_id": ext.client_id,
-            "client_secret": _safe_decrypt(ext.client_secret),
+            "client_secret": "",
             "redirect_uri": ext.redirect_uri,
         }
         if isinstance(ext, WecomAuthConfig):

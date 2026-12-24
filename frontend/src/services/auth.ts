@@ -170,7 +170,7 @@ export const getMicrosoftOidcAuthUrl = async (tenantId?: string) => {
  */
 export const microsoftOidcOAuthCallback = async (code: string) => {
   const response = await apiClient.get('/api/v1.0/manage/auth/microsoft_oidc/callback', {
-    params: { code },
+    params: { code, state: new URLSearchParams(window.location.search).get('state') },
   });
   return response.data;
 };

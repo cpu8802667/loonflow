@@ -1,3 +1,4 @@
+import apiClient from './services/api';
 import AccountSelfService from './components/Auth/AccountSelfService';
 import { AccountOptions, getAccountOptions } from './services/accountSelfService';
 import './SignIn.css';
@@ -54,12 +55,18 @@ export default function SignIn() {
   }, []);
 
   useEffect(() => {
-    // Microsoft OIDC callback handling: when URL contains code and state=ms_oidc_login, automatically complete login
+    // Both enterprise and Microsoft OIDC use a single-use state.
     const url = new URL(window.location.href);
     const code = url.searchParams.get('code');
     const state = url.searchParams.get('state');
-    if (code && state === 'ms_oidc_login') {
-      handleMicrosoftOidcCallback(code);
+    const enterprise = url.searchParams.get('enterprise');
+    if (url.searchParams.has('enterpriseError')) showMessage('企业登录失败，请检查身份绑定或认证配置','error');
+    if (enterprise) {
+      window.history.replaceState({}, '', url.pathname + '?local=1');
+      void handleMicrosoftOidcCallback(enterprise,true);
+    } else if (code && state?.startsWith('lf_')) {
+      void handleMicrosoftOidcCallback(code);
+      window.history.replaceState({}, '', url.pathname + '?local=1');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -78,11 +85,11 @@ export default function SignIn() {
     }
   };
 
-  const handleMicrosoftOidcCallback = async (code: string) => {
+  const handleMicrosoftOidcCallback = async (code: string, enterprise=false) => {
     try {
-      const responseData = await microsoftOidcOAuthCallback(code);
+      const responseData = enterprise ? (await apiClient.post('/api/v1.0/manage/auth/external',{enterprise:code})).data : await microsoftOidcOAuthCallback(code);
       if (responseData.code === -1) {
-        showMessage(responseData.msg || 'Microsoft login failed', 'error');
+        showMessage(responseData.msg || '企业登录失败', 'error');
         return;
       }
       const token = responseData.data.jwt;
@@ -109,16 +116,39 @@ export default function SignIn() {
 
       navigate('/');
     } catch (error: any) {
-      showMessage(error.message || 'Microsoft OAuth login failed', 'error');
+      showMessage(error.message || '企业登录失败', 'error');
       console.error('Microsoft OAuth login fail:', error);
     }
   };
+
+  const [sources, setSources] = useState<{id:string; name:string; kind:string}[]>([]);
+  const [directory, setDirectory] = useState('');
+  const external = '/api/v1.0/manage/auth/external';
+  const headers = currentTenantId ? { Tenantid: currentTenantId } : {};
+  useEffect(() => {
+    let live = true;
+    setDirectory('');
+    apiClient.get(external, {headers: currentTenantId ? { Tenantid: currentTenantId } : {}})
+      .then(async r => {
+        if (!live) return;
+        const items = r.data.data.items || [];
+        setSources(items);
+        const auto = items.find((s:{auto:boolean}) => s.auto);
+        if (auto && !window.location.search && currentTenantId) {
+          const res = await apiClient.post(external, {id:auto.id}, {headers:{Tenantid:currentTenantId}});
+          if (live && res.data.code === 0) window.location.assign(res.data.data.authUrl);
+        }
+      }).catch(() => { if (live) setSources([]); });
+    return () => { live = false; };
+  }, [currentTenantId]);
 
   const handleSubmit = async () => {
     if (submitting) return;
     setSubmitting(true);
     try {
-      const responseData = await login(email, password);
+      const responseData = directory
+        ? (await apiClient.post(external, {id:directory, login:email, password}, {headers})).data
+        : await login(email, password);
       if (responseData.code === -1) {
         showMessage(responseData.msg, 'error');
         return;
@@ -208,9 +238,22 @@ export default function SignIn() {
         <div className="signin-hd-body">
           <h2 id="signin-heading">欢迎登录</h2>
           <p className="signin-hd-subtitle">统一入口，高效处理服务请求</p>
+          {sources.filter(s => ['oidc','saml','cas'].includes(s.kind)).map(s =>
+            <button key={s.id} onClick={async () => {
+              try {
+                const r = await apiClient.post(external,{id:s.id},{headers});
+                if (r.data.code !== 0) throw new Error();
+                window.location.assign(r.data.data.authUrl);
+              } catch { showMessage('企业登录暂不可用，请联系管理员','error'); }
+            }}>{s.name}</button>)}
+          {sources.some(s => ['ad','ldap'].includes(s.kind)) && <select aria-label="登录方式" value={directory}
+            onChange={e => {setDirectory(e.target.value); setPassword('');}}>
+            <option value="">本地登录</option>
+            {sources.filter(s => ['ad','ldap'].includes(s.kind)).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>}
           <form className="signin-hd-form" onSubmit={event => { event.preventDefault(); void handleSubmit(); }}>
-            <input aria-label={t('signIn.emailLabel')} placeholder={t('signIn.emailLabel')}
-              required type="email" name="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
+            <input aria-label={t('signIn.emailLabel')} placeholder={directory ? '域账号或邮箱' : t('signIn.emailLabel')}
+              required type={directory ? 'text' : 'email'} name="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} />
             <input aria-label={t('signIn.passwordLabel')} placeholder={t('signIn.passwordLabel')}
               required type="password" name="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
             <button className="signin-hd-submit" type="submit" disabled={submitting}>

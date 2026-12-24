@@ -50,6 +50,8 @@ class AppPermissionCheck(MiddlewareMixin):
                     user_info = self.resolve_user_from_authorization_header(auth_header)
                 # JWT/PAT always acts as the authenticated user. A caller-supplied
                 # app name must not bypass menu authorization or impersonate a signed app.
+                if not user_info.is_active:
+                    raise CustomCommonException('账号已停用')
                 request.META.update(dict(HTTP_APPNAME='loonflow'))
                 request.META.update(dict(HTTP_EMAIL=user_info.email))
                 request.META.update(dict(HTTP_USERID=str(user_info.id)))
@@ -152,6 +154,8 @@ class AppPermissionCheck(MiddlewareMixin):
             raise CustomCommonException('Internal Server Error')
         #  check user status
         user_info = AccountUserService.get_user_by_email(jwt_data.get("data").get('email'))
+        if not user_info.is_active or str(user_info.pk) != str(jwt_data['data']['id']):
+            raise CustomCommonException('请重新登录')
         if (user_info.label or {}).get('auth_version', '') != jwt_data.get('auth_version', ''):
             raise CustomCommonException('密码已变更，请重新登录')
         return user_info

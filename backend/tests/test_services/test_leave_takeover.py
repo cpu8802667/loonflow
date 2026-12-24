@@ -105,3 +105,17 @@ class LeaveTakeoverTests(TestCase):
         response = LeaveTakeoverView.as_view()(request, user_id=str(self.other.id))
         self.assertEqual(json.loads(response.content)['code'], -1)
         self.assertEqual(LeaveTakeover.objects.count(), 0)
+
+    def test_departure_handover(self):
+        from apps.manage.models import IdentitySource,IdentityLink
+        from service.manage.organization import handover,departures
+        source=IdentitySource.objects.create(tenant_id=self.tenant.pk,kind='ad')
+        IdentityLink.objects.create(source=source,user=self.source,subject='a',blocked=True)
+        self.source.is_active=False
+        self.source.save()
+        self.assertEqual(departures(source)[0]['pending'],1)
+        result=handover(source,self.other.id,self.source.pk,self.target.email)
+        self.assertEqual(result,dict(moved=1,remaining=0))
+        self.assertEqual(handover(source,self.other.id,self.source.pk,self.target.email)['moved'],0)
+        self.assertTrue(LeaveTakeoverAudit.objects.filter(operation='departure').exists())
+        self.assertFalse(LeaveTakeover.objects.exists())
